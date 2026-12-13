@@ -3,7 +3,13 @@ import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 
 const fmt = (n) => 'PKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
-const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
+const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const monthStart = () => { const d = new Date(); return ymd(new Date(d.getFullYear(), d.getMonth(), 1)); };
+const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
+const todayStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const nextDue = (day) => { const t = todayStart(); const mk = (y, mo) => new Date(y, mo, Math.min(day, new Date(y, mo + 1, 0).getDate())); let dt = mk(t.getFullYear(), t.getMonth()); if (dt < t) dt = mk(t.getFullYear(), t.getMonth() + 1); return Math.round((dt - t) / 86400000); };
+const upcoming = (bills) => bills.filter((b) => !b.is_income).map((b) => ({ ...b, inDays: nextDue(b.due_day) })).sort((a, b) => a.inDays - b.inDays);
+const inLabel = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'in ' + n + ' days');
 const daysLeft = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1; };
 const ICONS = { Groceries: '🛒', Dining: '🍽️', Transport: '🚗', Bills: '🧾', Shopping: '🛍️', Health: '❤️', Education: '📚', Entertainment: '🎬', Salary: '💼', Business: '🏪', 'Other income': '➕' };
 
@@ -64,13 +70,13 @@ function Main({ session }) {
   const uid = session.user.id;
   const [tab, setTab] = useState('home');
   const [sub, setSub] = useState(null);
-  const [D, setD] = useState({ profile: null, tx: [], cats: [], accts: [], budgets: [], goals: [], loans: [], sad: [], fams: [] });
+  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {} });
   const [hide, setHide] = useState(false);
 
   const load = useCallback(async () => {
-    const [p, t, c, a, b, g, l, s, fm] = await Promise.all([
+    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
-      supabase.from('transactions').select('*, categories(name)').gte('occurred_on', monthStart()).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
+      supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(60)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('name'),
       supabase.from('accounts').select('*').order('created_at'),
       supabase.from('budgets').select('*'),
@@ -78,8 +84,15 @@ function Main({ session }) {
       supabase.from('loans').select('*').order('created_at', { ascending: false }),
       supabase.from('sadaqah').select('*').order('given_on', { ascending: false }),
       supabase.from('families').select('*'),
+      supabase.from('bills').select('*').order('due_day'),
+      supabase.from('networth_snapshots').select('*').order('snap_date'),
+      supabase.from('profiles').select('id, full_name'),
     ]);
-    setD({ profile: p.data, tx: t.data || [], cats: c.data || [], accts: a.data || [], budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [] });
+    const allTx = t.data || [];
+    const ownTx = allTx.filter((x) => x.user_id === uid);
+    const allAc = a.data || [];
+    const names = {}; (pr.data || []).forEach((x) => { names[x.id] = x.full_name || 'Member'; });
+    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names });
     if (p.data) setHide(!!p.data.privacy_mode);
   }, [uid]);
   useEffect(() => { load(); }, [load]);
@@ -94,6 +107,8 @@ function Main({ session }) {
   else if (tab === 'clarity') body = <Clarity {...ctx} />;
   else if (tab === 'goals') body = <Goals {...ctx} />;
   else if (sub === 'budgets') body = <Budgets {...ctx} />;
+  else if (sub === 'bills') body = <Bills {...ctx} />;
+  else if (sub === 'forecast') body = <Forecast {...ctx} />;
   else if (sub === 'networth') body = <NetWorth {...ctx} />;
   else if (sub === 'zakat') body = <Zakat {...ctx} />;
   else if (sub === 'lending') body = <Lending {...ctx} />;
@@ -122,24 +137,42 @@ function Home({ D, m, hide, setHide, name, go }) {
   const left = Math.max(budget - spent, 0);
   const safe = budget ? left / daysLeft() : 0;
   const pct = budget ? Math.min(100, (spent / budget) * 100) : 0;
+  const due = upcoming(D.bills).filter((b) => b.inDays <= 10).slice(0, 3);
+  const actions = [['➕', 'Add', () => go('add')], ['🔔', 'Bills', () => go('more', 'bills')], ['📈', 'Forecast', () => go('more', 'forecast')], ['🤝', 'Lend', () => go('more', 'lending')]];
   return (
     <>
       <div className="row"><div><span className="mut">Hello,</span><h1>{name}</h1></div>
         <button className="back" style={{ margin: 0 }} onClick={() => setHide(!hide)}>{hide ? '🙈' : '👁️'}</button></div>
-      <div className="hero">
+      <div className="stack"><div className="hero">
         <div style={{ opacity: .85, fontSize: 13 }}>Safe to spend today</div>
         <div className="big">{budget ? m(safe) : 'Set a budget'}</div>
-        <div style={{ opacity: .85, fontSize: 13 }}>{budget ? `${daysLeft()} days left this month` : 'Add a budget in More → Smart Budgets'}</div>
-      </div>
+        <div style={{ opacity: .85, fontSize: 13 }}>{budget ? `${daysLeft()} days left this month` : 'Add limits in More → Smart Budgets'}</div>
+      </div></div>
+      <div className="acts">{actions.map(([i, l, f]) => <button key={l} onClick={f}><span className="dot">{i}</span>{l}</button>)}</div>
       <div className="card">
         <div className="row"><b>This month</b><span className="pill">{Math.round(pct)}%</span></div>
         <div className="bar" style={{ margin: '12px 0' }}><i style={{ width: pct + '%' }} /></div>
         <div className="row mut"><span>Spent {m(spent)}</span><span>Budget {budget ? m(budget) : '—'}</span></div>
       </div>
+      {due.length > 0 && (<>
+        <h2>Bill Radar</h2>
+        {due.map((b) => <div key={b.id} className="tx"><div className="dot">🔔</div><div style={{ flex: 1 }}><b>{b.name}</b><div className="mut">{inLabel(b.inDays)}</div></div><b>{m(b.amount)}</b></div>)}
+      </>)}
       <h2>Recent activity</h2>
       {D.tx.length === 0 && <p className="empty">No transactions yet.<br />Tap Add to log your first one.</p>}
       {D.tx.slice(0, 8).map((t) => <TxRow key={t.id} t={t} m={m} />)}
     </>
+  );
+}
+
+function PillChart({ txAll }) {
+  const days = []; for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d); }
+  const vals = days.map((d) => txAll.filter((t) => t.kind === 'expense' && t.occurred_on === ymd(d)).reduce((s, t) => s + +t.amount, 0));
+  const max = Math.max(...vals, 1);
+  return (
+    <div className="pills">{vals.map((v, i) => (
+      <div key={i} className="pcol"><div className="ptrack"><div className={'pfill' + (i === 6 ? ' today' : '')} style={{ height: Math.max(8, (v / max) * 100) + '%' }} /></div><span>{'SMTWTFS'[days[i].getDay()]}</span></div>
+    ))}</div>
   );
 }
 
@@ -154,7 +187,7 @@ function TxRow({ t, m }) {
 
 function Add({ D, uid, load, go }) {
   const [kind, setKind] = useState('expense');
-  const [f, setF] = useState({ amount: '', category_id: '', account_id: '', merchant: '', occurred_on: new Date().toISOString().slice(0, 10) });
+  const [f, setF] = useState({ amount: '', category_id: '', account_id: '', merchant: '', occurred_on: ymd(new Date()) });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const cats = D.cats.filter((c) => c.kind === kind);
   async function save(e) {
@@ -190,12 +223,14 @@ function Clarity({ D, m }) {
   const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
   const total = rows.reduce((s, r) => s + r[1], 0);
   const income = D.tx.filter((t) => t.kind === 'income').reduce((s, t) => s + +t.amount, 0);
+  const week = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= daysAgo(6)).reduce((s, t) => s + +t.amount, 0);
   return (
     <>
-      <h1>Clarity</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Where your money went this month.</p>
+      <h1>Clarity</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Where your money went.</p>
+      <div className="card"><div className="row"><b>Last 7 days</b><span className="pill">{m(week)}</span></div><PillChart txAll={D.txAll} /></div>
       <div className="row" style={{ gap: 10 }}>
-        <div className="card" style={{ flex: 1 }}><div className="mut">Income</div><b className="pos">{m(income)}</b></div>
-        <div className="card" style={{ flex: 1 }}><div className="mut">Spent</div><b>{m(total)}</b></div>
+        <div className="card" style={{ flex: 1 }}><div className="mut">Income this month</div><b className="pos">{m(income)}</b></div>
+        <div className="card" style={{ flex: 1 }}><div className="mut">Spent this month</div><b>{m(total)}</b></div>
       </div>
       {rows.length === 0 && <p className="empty">Nothing to analyse yet.</p>}
       {rows.map(([n, v]) => (
@@ -207,30 +242,100 @@ function Clarity({ D, m }) {
 }
 
 function Goals({ D, uid, load, m }) {
-  const [f, setF] = useState({ name: '', target: '' });
-  async function add(e) { e.preventDefault(); await supabase.from('goals').insert({ user_id: uid, name: f.name, target: +f.target }); setF({ name: '', target: '' }); load(); }
+  const [f, setF] = useState({ name: '', target: '', share: false });
+  const fam = D.fams[0];
+  async function add(e) { e.preventDefault(); await supabase.from('goals').insert({ user_id: uid, name: f.name, target: +f.target, family_id: f.share && fam ? fam.id : null }); setF({ name: '', target: '', share: false }); load(); }
   async function put(g) { const v = prompt('Amount to add (PKR)'); if (!v || isNaN(+v)) return; await supabase.from('goals').update({ saved: +g.saved + +v }).eq('id', g.id); load(); }
   return (
     <>
       <h1>Goals</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Save for what matters.</p>
-      {D.goals.map((g) => { const p = Math.min(100, (g.saved / g.target) * 100); return (
-        <div key={g.id} className="card"><div className="row"><b>{g.name}</b><span className="pill">{Math.round(p)}%</span></div>
+      {D.goals.length === 0 && <p className="empty">No goals yet. Create your first one below.</p>}
+      {D.goals.map((g) => { const p = Math.min(100, (g.saved / g.target) * 100); const mine = g.user_id === uid; return (
+        <div key={g.id} className="card"><div className="row"><b>{g.name}</b><span>{g.family_id && <span className="pill" style={{ marginRight: 6 }}>Family</span>}<span className="pill">{Math.round(p)}%</span></span></div>
           <div className="bar" style={{ margin: '12px 0' }}><i style={{ width: p + '%' }} /></div>
-          <div className="row"><span className="mut">{m(g.saved)} of {m(g.target)}</span><button className="btn sm ghost" onClick={() => put(g)}>Add money</button></div></div>); })}
+          <div className="row"><span className="mut">{m(g.saved)} of {m(g.target)}{!mine && ' · ' + (D.names[g.user_id] || 'Partner')}</span>{mine && <button className="btn sm ghost" onClick={() => put(g)}>Add money</button>}</div></div>); })}
       <h2>New goal</h2>
       <form onSubmit={add}><input placeholder="Goal name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
-        <input type="number" placeholder="Target (PKR)" min="1" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} required /><button className="btn">Create goal</button></form>
+        <input type="number" placeholder="Target (PKR)" min="1" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} required />
+        {fam && <label className="mut" style={{ display: 'block', marginBottom: 10 }}><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={f.share} onChange={(e) => setF({ ...f, share: e.target.checked })} />Share with my family</label>}
+        <button className="btn">Create goal</button></form>
     </>
   );
 }
 
 function More({ go, D }) {
-  const items = [['budgets', '🎛️', 'Smart Budgets', 'Monthly limits per category'], ['networth', '💎', 'Net Worth', 'Assets minus liabilities'], ['family', '👨‍👩‍👧', 'Family Mode', 'Combine accounts with your partner'], ['zakat', '🌙', 'Zakat & Sadaqah', 'Estimate and track giving'], ['lending', '🤝', 'Lending Ledger', 'Money lent and borrowed'], ['privacy', '🔒', 'Privacy Mode', 'Hide balances']];
+  const items = [['forecast', '📈', 'Cash-Flow Forecast', 'Where your balance is heading'], ['bills', '🔔', 'Bill Radar', 'Upcoming bills and income'], ['budgets', '🎛️', 'Smart Budgets', 'Monthly limits per category'], ['networth', '💎', 'Net Worth', 'Assets minus liabilities'], ['family', '👨‍👩‍👧', 'Family Mode', 'Combine accounts with your partner'], ['zakat', '🌙', 'Zakat & Sadaqah', 'Estimate and track giving'], ['lending', '🤝', 'Lending Ledger', 'Money lent and borrowed'], ['privacy', '🔒', 'Privacy Mode', 'Hide balances']];
   return (
     <>
       <h1>More</h1><p className="mut" style={{ margin: '4px 0 16px' }}>{D.profile?.full_name}</p>
       {items.map(([k, i, t, d]) => <button key={k} className="menu" onClick={() => go('more', k)}><span className="dot">{i}</span><span style={{ flex: 1 }}><b>{t}</b><br /><span className="mut">{d}</span></span>›</button>)}
       <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => supabase.auth.signOut()}>Sign out</button>
+    </>
+  );
+}
+
+function Bills({ D, uid, load, m, go }) {
+  const [f, setF] = useState({ name: '', amount: '', due_day: '', is_income: false });
+  async function add(e) { e.preventDefault(); await supabase.from('bills').insert({ user_id: uid, name: f.name, amount: +f.amount, due_day: +f.due_day, is_income: f.is_income }); setF({ name: '', amount: '', due_day: '', is_income: false }); load(); }
+  async function del(b) { if (!confirm('Remove ' + b.name + '?')) return; await supabase.from('bills').delete().eq('id', b.id); load(); }
+  const list = D.bills.map((b) => ({ ...b, inDays: nextDue(b.due_day) })).sort((a, b) => a.inDays - b.inDays);
+  return (
+    <>
+      <Back go={go} /><h1>Bill Radar</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Recurring bills and income, every month.</p>
+      {list.length === 0 && <p className="empty">No bills yet. Add rent, electricity or salary below.</p>}
+      {list.map((b) => <div key={b.id} className="tx"><div className="dot">{b.is_income ? '💼' : '🔔'}</div>
+        <div style={{ flex: 1 }}><b>{b.name}</b><div className="mut">Day {b.due_day} · {inLabel(b.inDays)}</div></div>
+        <b className={b.is_income ? 'pos' : ''}>{b.is_income ? '+' : ''}{m(b.amount)}</b>
+        <button className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => del(b)}>✕</button></div>)}
+      <h2>Add bill or income</h2>
+      <form onSubmit={add}><input placeholder="Name (e.g. Rent, Salary)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
+        <input type="number" placeholder="Amount (PKR)" min="1" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
+        <input type="number" placeholder="Day of month (1-31)" min="1" max="31" value={f.due_day} onChange={(e) => setF({ ...f, due_day: e.target.value })} required />
+        <label className="mut" style={{ display: 'block', marginBottom: 10 }}><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={f.is_income} onChange={(e) => setF({ ...f, is_income: e.target.checked })} />This is income, not a bill</label>
+        <button className="btn">Add</button></form>
+    </>
+  );
+}
+
+function Forecast({ D, m, go }) {
+  const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
+  const now = new Date(); const dom = now.getDate(); const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const spent = D.tx.filter((t) => t.kind === 'expense').reduce((s, t) => s + +t.amount, 0);
+  const avg = spent / Math.max(dom, 1);
+  const buffer = avg * 7;
+  const pts = [cash]; let bal = cash;
+  for (let d = dom + 1; d <= dim; d++) {
+    bal -= avg;
+    D.bills.forEach((b) => { if (Math.min(b.due_day, dim) === d) bal += b.is_income ? +b.amount : -b.amount; });
+    pts.push(bal);
+  }
+  const end = pts[pts.length - 1];
+  const tightIdx = pts.findIndex((v) => v < buffer);
+  const W = 320, H = 150, P = 10;
+  const lo = Math.min(...pts, buffer, 0), hi = Math.max(...pts, buffer, 1);
+  const X = (i) => P + (pts.length > 1 ? (i / (pts.length - 1)) * (W - 2 * P) : 0);
+  const Y = (v) => H - P - ((v - lo) / (hi - lo || 1)) * (H - 2 * P);
+  const path = pts.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
+  const ups = upcoming(D.bills).slice(0, 4);
+  return (
+    <>
+      <Back go={go} /><h1>Cash-Flow Forecast</h1><p className="mut" style={{ margin: '4px 0 6px' }}>Based on your cash, bills and average daily spending.</p>
+      {cash <= 0 && <div className="err" style={{ background: 'var(--pl)', color: 'var(--p)' }}>Add your bank, cash or wallet balances in More → Net Worth for an accurate forecast.</div>}
+      <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Projected balance on {dim} {now.toLocaleString('en-US', { month: 'short' })}</div>
+        <div className="big">{m(end)}</div><div style={{ fontSize: 13, opacity: .9 }}>Today {m(cash)} · avg spend {m(avg)}/day</div></div>
+      {tightIdx >= 0 && <div className="err">⚠️ Tight spot: your balance may drop below a 7-day safety buffer {tightIdx === 0 ? 'now' : 'around day ' + (dom + tightIdx)}.</div>}
+      <div className="card">
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%' }}>
+          <line x1={P} x2={W - P} y1={Y(buffer)} y2={Y(buffer)} stroke="#E8960C" strokeDasharray="4 4" strokeWidth="1.5" />
+          <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} stroke="#ECEAF6" strokeWidth="1" />
+          <path d={path} fill="none" stroke="#6D5DD3" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx={X(0)} cy={Y(pts[0])} r="5" fill="#fff" stroke="#6D5DD3" strokeWidth="3" />
+        </svg>
+        <div className="row mut" style={{ fontSize: 12 }}><span>Today</span><span style={{ color: 'var(--a)' }}>- - 7-day buffer {m(buffer)}</span><span>Month end</span></div>
+      </div>
+      <h2>Coming up</h2>
+      {ups.length === 0 && <p className="empty">Add bills in Bill Radar to improve this forecast.</p>}
+      {ups.map((b) => <div key={b.id} className="tx"><div className="dot">🔔</div><div style={{ flex: 1 }}><b>{b.name}</b><div className="mut">{inLabel(b.inDays)}</div></div><b>{m(b.amount)}</b></div>)}
     </>
   );
 }
@@ -256,19 +361,44 @@ function Budgets({ D, uid, load, m, go }) {
   );
 }
 
+
 function NetWorth({ D, uid, load, m, go }) {
   const [f, setF] = useState({ name: '', kind: 'bank', balance: '', is_liability: false });
   const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const liab = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const net = assets - liab;
+  useEffect(() => {
+    if (D.accts.length === 0) return;
+    supabase.from('networth_snapshots').upsert({ user_id: uid, snap_date: ymd(new Date()), assets, liabilities: liab }, { onConflict: 'user_id,snap_date' });
+  }, [assets, liab]);
+  const today = ymd(new Date());
+  const series = D.snaps.filter((s) => s.snap_date !== today).map((s) => ({ d: s.snap_date, v: +s.assets - +s.liabilities })).concat([{ d: today, v: net }]).slice(-30);
+  const W = 320, H = 90, P = 8;
+  const lo = Math.min(...series.map((x) => x.v)), hi = Math.max(...series.map((x) => x.v));
+  const X = (i) => P + (series.length > 1 ? (i / (series.length - 1)) * (W - 2 * P) : (W - 2 * P) / 2);
+  const Y = (v) => H - P - ((v - lo) / (hi - lo || 1)) * (H - 2 * P);
+  const line = series.map((x, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x.v).toFixed(1)).join(' ');
+  const change = series.length > 1 ? net - series[0].v : 0;
+  const byKind = {}; D.accts.filter((a) => !a.is_liability).forEach((a) => { byKind[a.kind] = (byKind[a.kind] || 0) + +a.balance; });
+  const kinds = Object.entries(byKind).sort((a, b) => b[1] - a[1]);
   async function add(e) { e.preventDefault(); await supabase.from('accounts').insert({ user_id: uid, name: f.name, kind: f.kind, balance: +f.balance, is_liability: f.is_liability }); setF({ name: '', kind: 'bank', balance: '', is_liability: false }); load(); }
   async function edit(a) { const v = prompt(`New balance for ${a.name}`, a.balance); if (v === null || isNaN(+v)) return; await supabase.from('accounts').update({ balance: +v }).eq('id', a.id); load(); }
   return (
     <>
       <Back go={go} /><h1>Net Worth</h1>
-      <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total net worth</div><div className="big">{m(assets - liab)}</div>
+      <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total net worth</div><div className="big">{m(net)}</div>
         <div className="row" style={{ fontSize: 13, opacity: .9 }}><span>Assets {m(assets)}</span><span>Liabilities {m(liab)}</span></div></div>
+      <div className="card">
+        <div className="row"><b>Trend</b>{series.length > 1 && <span className={'pill'} style={change < 0 ? { background: '#FDECEC', color: 'var(--r)' } : {}}>{change >= 0 ? '+' : '−'}{m(Math.abs(change))}</span>}</div>
+        {series.length > 1
+          ? <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', marginTop: 8 }}><path d={line} fill="none" stroke="#6D5DD3" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /><circle cx={X(series.length - 1)} cy={Y(net)} r="5" fill="#fff" stroke="#6D5DD3" strokeWidth="3" /></svg>
+          : <p className="mut" style={{ marginTop: 8 }}>Your trend starts today. Open this screen on other days and the line grows.</p>}
+      </div>
+      {kinds.length > 0 && <div className="card"><b>Where your assets are</b>{kinds.map(([k, v]) => (
+        <div key={k} style={{ marginTop: 12 }}><div className="row"><span style={{ textTransform: 'capitalize' }}>{k}</span><span className="mut">{m(v)}</span></div>
+          <div className="bar" style={{ marginTop: 6 }}><i style={{ width: (v / assets) * 100 + '%' }} /></div></div>))}</div>}
       {D.accts.map((a) => <div key={a.id} className="tx" onClick={() => edit(a)} style={{ cursor: 'pointer' }}><div className="dot">{a.is_liability ? '📉' : '💰'}</div>
-        <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{a.kind}{a.is_liability ? ' · liability' : ''}</div></div><b className={a.is_liability ? 'neg' : ''}>{m(a.balance)}</b></div>)}
+        <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{a.kind}{a.is_liability ? ' · liability' : ''} · tap to edit</div></div><b className={a.is_liability ? 'neg' : ''}>{m(a.balance)}</b></div>)}
       <h2>Add account or asset</h2>
       <form onSubmit={add}><input placeholder="Name (e.g. Meezan Bank, Gold, Car loan)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
         <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{['bank', 'cash', 'wallet', 'card', 'gold', 'investment', 'property', 'loan'].map((k) => <option key={k}>{k}</option>)}</select>
@@ -317,7 +447,7 @@ function Lending({ D, uid, load, m, go }) {
   );
 }
 
-function Family({ D, uid, load, go }) {
+function Family({ D, uid, load, m, go }) {
   const [code, setCode] = useState(''); const [name, setName] = useState(''); const [err, setErr] = useState('');
   async function create(e) { e.preventDefault(); setErr('');
     const { data, error } = await supabase.from('families').insert({ name, owner_id: uid }).select().single();
@@ -326,18 +456,36 @@ function Family({ D, uid, load, go }) {
   async function join(e) { e.preventDefault(); setErr(''); const { error } = await supabase.rpc('join_family', { code }); if (error) return setErr(error.message); setCode(''); load(); }
   async function share(a, fid) { await supabase.from('accounts').update({ shared_family_id: fid }).eq('id', a.id); load(); }
   const fam = D.fams[0];
+  const sharedIds = new Set(D.accts.filter((a) => a.shared_family_id).map((a) => a.id));
+  const ms = monthStart();
+  const txs = fam ? D.tx.filter((t) => sharedIds.has(t.account_id)).concat(D.famTx.filter((t) => t.occurred_on >= ms)) : [];
+  const spend = {}; let income = 0;
+  txs.forEach((t) => { if (t.kind === 'expense') spend[t.user_id] = (spend[t.user_id] || 0) + +t.amount; else income += +t.amount; });
+  const totalSpend = Object.values(spend).reduce((s, v) => s + v, 0);
+  const shared = fam ? D.goals.filter((g) => g.family_id === fam.id) : [];
+  const famAssets = D.accts.filter((a) => a.shared_family_id && !a.is_liability).concat(D.famAccts.filter((a) => !a.is_liability)).reduce((s, a) => s + +a.balance, 0);
   return (
     <>
-      <Back go={go} /><h1>Family Mode</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Combine accounts for shared savings and spending.</p>
+      <Back go={go} /><h1>Family Mode</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Combine shared accounts for family savings and spending.</p>
       {err && <div className="err">{err}</div>}
       {!fam ? (<>
         <form onSubmit={create}><input placeholder="Family name (e.g. Sara and Omar)" value={name} onChange={(e) => setName(e.target.value)} required /><button className="btn">Create family</button></form>
         <h2>Have an invite code?</h2>
         <form onSubmit={join}><input placeholder="Invite code" value={code} onChange={(e) => setCode(e.target.value)} required /><button className="btn ghost">Join family</button></form>
       </>) : (<>
-        <div className="card"><b>{fam.name}</b><p className="mut" style={{ marginTop: 6 }}>Invite code: <span className="pill">{fam.invite_code}</span></p><p className="mut">Share this code with your partner so they can join.</p></div>
+        <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>{fam.name} · this month</div>
+          <div className="big">{m(income - totalSpend)}</div>
+          <div className="row" style={{ fontSize: 13, opacity: .9 }}><span>Income {m(income)}</span><span>Spent {m(totalSpend)}</span></div></div>
+        <div className="card"><div className="row"><b>Family savings pool</b><b>{m(famAssets)}</b></div><p className="mut" style={{ marginTop: 4 }}>Total of all accounts marked Shared.</p></div>
+        <div className="card"><b>Who spent what</b>
+          {Object.keys(spend).length === 0 && <p className="mut" style={{ marginTop: 8 }}>No shared spending yet. Mark an account Shared and log expenses on it.</p>}
+          {Object.entries(spend).map(([u, v]) => (<div key={u} style={{ marginTop: 12 }}><div className="row"><span>{u === uid ? 'You' : D.names[u] || 'Partner'}</span><span className="mut">{m(v)}</span></div>
+            <div className="bar" style={{ marginTop: 6 }}><i style={{ width: (v / totalSpend) * 100 + '%' }} /></div></div>))}</div>
+        {shared.length > 0 && <><h2>Shared goals</h2>{shared.map((g) => { const p = Math.min(100, (g.saved / g.target) * 100); return (
+          <div key={g.id} className="card"><div className="row"><b>{g.name}</b><span className="pill">{Math.round(p)}%</span></div><div className="bar" style={{ margin: '10px 0' }}><i style={{ width: p + '%' }} /></div><span className="mut">{m(g.saved)} of {m(g.target)}</span></div>); })}</>}
+        <div className="card"><b>Invite your partner</b><p className="mut" style={{ marginTop: 6 }}>Invite code: <span className="pill">{fam.invite_code}</span></p></div>
         <h2>Your accounts</h2>
-        {D.accts.filter((a) => a.user_id === uid).map((a) => <div key={a.id} className="tx"><div className="dot">💰</div><div style={{ flex: 1 }}><b>{a.name}</b></div>
+        {D.accts.map((a) => <div key={a.id} className="tx"><div className="dot">💰</div><div style={{ flex: 1 }}><b>{a.name}</b></div>
           <button className={'btn sm ' + (a.shared_family_id ? '' : 'ghost')} onClick={() => share(a, a.shared_family_id ? null : fam.id)}>{a.shared_family_id ? 'Shared' : 'Private'}</button></div>)}
         <p className="mut" style={{ marginTop: 12 }}>Only accounts marked Shared are visible to your family.</p>
       </>)}
