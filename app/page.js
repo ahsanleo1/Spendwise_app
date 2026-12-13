@@ -31,11 +31,20 @@ function Auth() {
     if (r.error) setErr(r.error.message);
     else if (mode === 'up' && !r.data.session) setMsg('Check your email to confirm your account, then sign in.');
   }
+  async function google() {
+    setErr('');
+    const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+    if (error) setErr(error.message);
+  }
   return (
     <div className="app" style={{ paddingTop: 70 }}>
       <div style={{ width: 64, height: 64, borderRadius: 22, background: 'linear-gradient(135deg,#9C8FF0,#6D5DD3)', marginBottom: 22 }} />
       <h1>Spendwise</h1>
       <p className="mut" style={{ margin: '6px 0 26px' }}>Know where every rupee goes.</p>
+      <button type="button" onClick={google} style={{ width: '100%', padding: 14, borderRadius: 16, border: '1px solid var(--line)', background: '#fff', fontWeight: 600, marginBottom: 16 }}>
+        <span style={{ fontWeight: 700, color: '#4285F4', marginRight: 8 }}>G</span>Continue with Google
+      </button>
+      <div className="mut" style={{ textAlign: 'center', marginBottom: 14 }}>or use email</div>
       <form onSubmit={submit}>
         {mode === 'up' && <input placeholder="Full name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />}
         <input type="email" placeholder="Email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required />
