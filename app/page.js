@@ -72,6 +72,9 @@ function Main({ session }) {
   const [sub, setSub] = useState(null);
   const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {} });
   const [hide, setHide] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [open, setOpen] = useState(false);
+  const pop = (icon, title, sub) => { setToast({ icon, title, sub, out: false, k: Date.now() }); setTimeout(() => setToast((t) => t && { ...t, out: true }), 2800); setTimeout(() => setToast(null), 3250); };
 
   const load = useCallback(async () => {
     const [p, t, c, a, b, g, l, s, fm, bl, sn, pr] = await Promise.all([
@@ -98,7 +101,7 @@ function Main({ session }) {
   useEffect(() => { load(); }, [load]);
 
   const m = (n) => (hide ? 'PKR ••••••' : fmt(n));
-  const ctx = { D, uid, load, m, hide, setHide, go: (t, s = null) => { setTab(t); setSub(s); } };
+  const ctx = { D, uid, load, m, hide, setHide, pop, go: (t, s = null) => { setTab(t); setSub(s); } };
   const name = (D.profile?.full_name || 'there').split(' ')[0];
 
   let body;
@@ -116,13 +119,26 @@ function Main({ session }) {
   else if (sub === 'privacy') body = <Privacy {...ctx} />;
   else body = <More {...ctx} />;
 
+  const iSpent = D.tx.filter((t) => t.kind === 'expense').reduce((s, t) => s + +t.amount, 0);
+  const iBudget = D.budgets.reduce((s, b) => s + +b.monthly_limit, 0);
+  const iSafe = iBudget ? Math.max(iBudget - iSpent, 0) / daysLeft() : 0;
+  const nb = upcoming(D.bills).filter((b) => !b.is_income)[0];
+  const CONF = ['🎉', '✨', '🪙', '💜', '⭐', '🎊'];
   const T = [['home', '🏠', 'Home'], ['clarity', '📊', 'Clarity'], ['add', '➕', 'Add'], ['goals', '🎯', 'Goals'], ['more', '⚙️', 'More']];
   return (
     <div className="app">
+      <div className={'isle' + (open ? ' open' : '')} onClick={() => setOpen(!open)}>
+        <div className="r"><span><i className="d" />{iBudget ? m(iSafe) : 'Spendwise'}</span><span style={{ opacity: .75, fontWeight: 600, fontSize: 13 }}>{nb ? `⚡ ${nb.name} · ${inLabel(nb.inDays)}` : 'No bills due'}</span></div>
+        <div className="x">{iBudget ? `Safe to spend today · ${daysLeft()} days left` : 'Set a budget to see your daily limit'}{nb ? ` · Next bill ${m(nb.amount)}` : ''}</div>
+      </div>
+      {toast && (<>
+        <div className={'toast' + (toast.out ? ' out' : '')} key={toast.k}><div className="ti">{toast.icon}</div><div><b>{toast.title}</b><div className="mut" style={{ color: 'rgba(255,255,255,.7)' }}>{toast.sub}</div></div></div>
+        {!toast.out && CONF.map((c, n) => <span key={n} className="conf" style={{ '--x': `${(n - 2.5) * 46}px`, '--y': `${60 + (n % 3) * 26}px`, animationDelay: `${n * 40}ms` }}>{c}</span>)}
+      </>)}
       {body}
       <div className="nav">
         {T.map(([k, i, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setSub(null); }}><span className="ic">{i}</span>{l}</button>
+          <button key={k} className={(tab === k ? 'on' : '') + (k === 'add' ? ' orb' : '')} onClick={() => { setTab(k); setSub(null); }}><span className="ic">{k === 'add' ? '+' : i}</span><span className="t">{l}</span></button>
         ))}
       </div>
     </div>
@@ -185,7 +201,7 @@ function TxRow({ t, m }) {
   );
 }
 
-function Add({ D, uid, load, go }) {
+function Add({ D, uid, load, go, pop }) {
   const [kind, setKind] = useState('expense');
   const [f, setF] = useState({ amount: '', category_id: '', account_id: '', merchant: '', occurred_on: ymd(new Date()) });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -198,7 +214,7 @@ function Add({ D, uid, load, go }) {
     });
     setBusy(false);
     if (error) return setErr(error.message);
-    await load(); go('home');
+    await load(); go('home'); pop(kind === 'income' ? '💰' : '🧾', kind === 'income' ? 'Income added' : 'Expense saved', `PKR ${(+f.amount).toLocaleString('en-US')}${f.merchant ? ' · ' + f.merchant : ''}`);
   }
   return (
     <>
@@ -241,11 +257,11 @@ function Clarity({ D, m }) {
   );
 }
 
-function Goals({ D, uid, load, m }) {
+function Goals({ D, uid, load, m, pop }) {
   const [f, setF] = useState({ name: '', target: '', share: false });
   const fam = D.fams[0];
   async function add(e) { e.preventDefault(); await supabase.from('goals').insert({ user_id: uid, name: f.name, target: +f.target, family_id: f.share && fam ? fam.id : null }); setF({ name: '', target: '', share: false }); load(); }
-  async function put(g) { const v = prompt('Amount to add (PKR)'); if (!v || isNaN(+v)) return; await supabase.from('goals').update({ saved: +g.saved + +v }).eq('id', g.id); load(); }
+  async function put(g) { const v = prompt('Amount to add (PKR)'); if (!v || isNaN(+v)) return; await supabase.from('goals').update({ saved: +g.saved + +v }).eq('id', g.id); await load(); const np = Math.round(((+g.saved + +v) / +g.target) * 100); pop('🏡', g.name + ' at ' + np + '%', `+PKR ${(+v).toLocaleString('en-US')} added just now`); }
   return (
     <>
       <h1>Goals</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Save for what matters.</p>
@@ -409,12 +425,12 @@ function NetWorth({ D, uid, load, m, go }) {
   );
 }
 
-function Zakat({ D, uid, load, m, go }) {
+function Zakat({ D, uid, load, m, go, pop }) {
   const wealth = D.accts.filter((a) => !a.is_liability && a.zakatable).reduce((s, a) => s + +a.balance, 0);
   const debts = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const net = Math.max(wealth - debts, 0);
   const sad = D.sad.reduce((s, x) => s + +x.amount, 0);
-  async function give() { const v = prompt('Sadaqah amount (PKR)'); if (!v || isNaN(+v)) return; await supabase.from('sadaqah').insert({ user_id: uid, amount: +v }); load(); }
+  async function give() { const v = prompt('Sadaqah amount (PKR)'); if (!v || isNaN(+v)) return; await supabase.from('sadaqah').insert({ user_id: uid, amount: +v }); await load(); pop('🤲', 'Sadaqah given', `PKR ${(+v).toLocaleString('en-US')}`); }
   return (
     <>
       <Back go={go} /><h1>Zakat & Sadaqah</h1>
