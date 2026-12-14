@@ -603,7 +603,8 @@ function TripDetail({ trip, uid, m, back }) {
   async function addPay(e, who, amt) { await supabase.from('trip_expense_payments').insert({ trip_id: trip.id, expense_id: e.id, member_id: who, amount: +amt }); setPayFor(null); L(); }
   async function delCp(c) { await supabase.from('trip_expense_payments').delete().eq('id', c.id); L(); }
   async function renMem(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('trip_members').update({ name: v.trim() }).eq('id', x.id); L(); }
-  async function settle(mv) { await supabase.from('trip_payments').insert({ trip_id: trip.id, from_member: mv.from, to_member: mv.to, amount: mv.amount }); L(); }
+  async function settle(mv, amt) { await supabase.from('trip_payments').insert({ trip_id: trip.id, from_member: mv.from, to_member: mv.to, amount: +amt }); L(); }
+  async function delPay(x) { if (!confirm('Remove this payment?')) return; await supabase.from('trip_payments').delete().eq('id', x.id); L(); }
   return (
     <>
       <button className="back" onClick={back}>‹</button>
@@ -619,8 +620,8 @@ function TripDetail({ trip, uid, m, back }) {
         <h2>How to settle up</h2>
         {moves.length === 0 && pending <= 0.5 && <p className="empty">Everyone is settled. 🎉</p>}
         {pending > 0.5 && <div className="card"><b>{m(pending)} still to pay</b><div className="mut" style={{ marginTop: 4 }}>Part payments are recorded. Add the remaining payments in Expenses, then settle between people here.</div></div>}
-        {moves.map((mv, i) => <div key={i} className="card"><div className="row"><span><b>{nameOf(mv.from)}</b> pays <b>{nameOf(mv.to)}</b></span><b>{m(mv.amount)}</b></div><button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => settle(mv)}>Mark as paid</button></div>)}
-        {pays.length > 0 && <><h2>Payments made</h2>{pays.map((p) => <div key={p.id} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}>{nameOf(p.from_member)} → {nameOf(p.to_member)}<div className="mut">{p.paid_on}</div></div><b>{m(p.amount)}</b></div>)}</>}
+        {moves.map((mv) => <MovePay key={mv.from + mv.to} mv={mv} from={nameOf(mv.from)} to={nameOf(mv.to)} m={m} onPay={settle} />)}
+        {pays.length > 0 && <><h2>Payments made</h2>{pays.map((p) => <div key={p.id} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}>{nameOf(p.from_member)} → {nameOf(p.to_member)}<div className="mut">{p.paid_on}</div></div><b>{m(p.amount)}</b><button className="back" style={{ width: 26, height: 26, margin: '0 0 0 8px', fontSize: 11 }} onClick={() => delPay(p)}>✕</button></div>)}</>}
       </>)}
 
       {tab === 'exp' && (<>
@@ -710,6 +711,29 @@ function AddPay({ mem, rem, def, onSave, onCancel }) {
       <select value={who} onChange={(e) => setWho(e.target.value)}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
       <input type="number" inputMode="decimal" min="1" max={rem} step="any" placeholder="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
       <div className="row"><button type="button" className="btn sm" onClick={() => { if (+amt > 0 && +amt <= rem + 0.01) onSave(who, amt); }}>Save payment</button><button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button></div>
+    </div>
+  );
+}
+
+function MovePay({ mv, from, to, m, onPay }) {
+  const [amt, setAmt] = useState(String(mv.amount)); const [open, setOpen] = useState(false);
+  const ok = +amt > 0 && +amt <= mv.amount + 0.01;
+  return (
+    <div className="card">
+      <div className="row"><span><b>{from}</b> pays <b>{to}</b></span><b>{m(mv.amount)}</b></div>
+      {!open ? (
+        <div className="row" style={{ marginTop: 10 }}>
+          <button className="btn sm" onClick={() => onPay(mv, mv.amount)}>Paid in full</button>
+          <button className="btn sm ghost" onClick={() => { setAmt(String(mv.amount)); setOpen(true); }}>Pay part</button>
+        </div>
+      ) : (
+        <div style={{ marginTop: 10 }}>
+          <div className="mut" style={{ marginBottom: 4 }}>Amount {from} is paying now (max {m(mv.amount)})</div>
+          <input type="number" inputMode="decimal" min="1" max={mv.amount} step="any" value={amt} onChange={(e) => setAmt(e.target.value)} />
+          {+amt > 0 && ok && <div className="mut" style={{ marginBottom: 8 }}>Remaining after this: {m(Math.max(mv.amount - +amt, 0))}</div>}
+          <div className="row"><button className="btn sm" disabled={!ok} onClick={() => { onPay(mv, amt); setOpen(false); }}>Save payment</button><button className="btn sm ghost" onClick={() => setOpen(false)}>Cancel</button></div>
+        </div>
+      )}
     </div>
   );
 }
