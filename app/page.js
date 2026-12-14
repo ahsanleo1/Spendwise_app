@@ -249,11 +249,11 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
         <div className="sec">Quick add</div>
         <div className="qscroll">{quick.map((c) => <button key={c.id} className="qchip" onClick={() => { setPreset({ kind: 'expense', category_id: c.id }); go('add'); }}><span>{ICONS[c.name] || '💳'}</span>{c.name}</button>)}</div>
       </>)}
-      <div className="sec">Your tools <span className="mut" style={{ fontSize: 12, fontWeight: 500 }}>· tap an icon for quick actions</span></div>
+      <div className="sec">Your tools <span className="mut" style={{ fontSize: 12, fontWeight: 500 }}>· tap a tile for quick actions</span></div>
       <div className="tiles">
         {tiles.map((t) => (
-          <button key={t.k} className={'tile' + (t.warn ? ' warn' : '') + (t.wide ? ' wide' : '')} onClick={t.on}>
-            <div className="trow"><span className="ti2" onClick={(e) => { e.stopPropagation(); setBurst(t.k); }}>{t.ic}<i className="ti2p" /></span>{t.ring !== undefined ? <Ring pct={t.ring} size={36} color="#18E0B0" /> : <span className="arrow">›</span>}</div>
+          <button key={t.k} className={'tile' + (t.warn ? ' warn' : '') + (t.wide ? ' wide' : '')} onClick={() => setBurst(t.k)}>
+            <div className="trow"><span className="ti2">{t.ic}<i className="ti2p" /></span>{t.ring !== undefined ? <Ring pct={t.ring} size={36} color="#18E0B0" /> : <span className="arrow">›</span>}</div>
             <div className="tt">{t.t}</div>
             <div className="tb">{t.big}</div>
             <div className="ts">{t.sub}</div>
