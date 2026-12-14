@@ -70,14 +70,15 @@ function Main({ session }) {
   const uid = session.user.id;
   const [tab, setTab] = useState('home');
   const [sub, setSub] = useState(null);
-  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {} });
+  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {}, trips: [], tripExp: [] });
   const [hide, setHide] = useState(false);
   const [toast, setToast] = useState(null);
+  const [preset, setPreset] = useState(null);
   const [open, setOpen] = useState(false);
   const pop = (icon, title, sub) => { setToast({ icon, title, sub, out: false, k: Date.now() }); setTimeout(() => setToast((t) => t && { ...t, out: true }), 2800); setTimeout(() => setToast(null), 3250); };
 
   const load = useCallback(async () => {
-    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr] = await Promise.all([
+    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
       supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(60)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('name'),
@@ -90,12 +91,14 @@ function Main({ session }) {
       supabase.from('bills').select('*').order('due_day'),
       supabase.from('networth_snapshots').select('*').order('snap_date'),
       supabase.from('profiles').select('id, full_name'),
+      supabase.from('trips').select('id, name, created_at').order('created_at', { ascending: false }),
+      supabase.from('trip_expenses').select('trip_id, amount'),
     ]);
     const allTx = t.data || [];
     const ownTx = allTx.filter((x) => x.user_id === uid);
     const allAc = a.data || [];
     const names = {}; (pr.data || []).forEach((x) => { names[x.id] = x.full_name || 'Member'; });
-    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names });
+    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: te.data || [] });
     if (p.data) setHide(!!p.data.privacy_mode);
   }, [uid]);
   useEffect(() => { load(); }, [load]);
@@ -108,7 +111,7 @@ function Main({ session }) {
   }, []);
 
   const m = (n) => (hide ? 'PKR ••••••' : fmt(n));
-  const ctx = { D, uid, load, m, hide, setHide, pop, go: (t, s = null) => { setTab(t); setSub(s); } };
+  const ctx = { D, uid, load, m, hide, setHide, pop, preset, setPreset, go: (t, s = null) => { setTab(t); setSub(s); } };
   const name = (D.profile?.full_name || 'there').split(' ')[0];
 
   let body;
@@ -155,36 +158,98 @@ function Main({ session }) {
 
 const Back = ({ go }) => <button className="back" onClick={() => go('more')}>‹</button>;
 
-function Home({ D, m, hide, setHide, name, go }) {
+function useCount(target) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    let raf, start = null; const dur = 900;
+    const step = (t) => { if (start === null) start = t; const k = Math.min(1, (t - start) / dur); setV(target * (1 - Math.pow(1 - k, 3))); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
+  }, [target]);
+  return v;
+}
+const Ring = ({ pct, size = 46, color = '#18E0B0', children }) => {
+  const r = size / 2 - 5, c = 2 * Math.PI * r, k = Math.max(0, Math.min(100, pct || 0)) / 100;
+  return (
+    <div className="ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}><circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.14)" strokeWidth="5" /><circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${c * k} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: 'stroke-dasharray 1s cubic-bezier(.34,1.56,.64,1)' }} /></svg>
+      <span>{children}</span>
+    </div>
+  );
+};
+
+function Home({ D, m, hide, setHide, name, go, setPreset }) {
+  const [mode, setMode] = useState(0);
   const spent = D.tx.filter((t) => t.kind === 'expense').reduce((s, t) => s + +t.amount, 0);
   const budget = D.budgets.reduce((s, b) => s + +b.monthly_limit, 0);
   const left = Math.max(budget - spent, 0);
   const safe = budget ? left / daysLeft() : 0;
   const pct = budget ? Math.min(100, (spent / budget) * 100) : 0;
-  const due = upcoming(D.bills).filter((b) => b.inDays <= 10).slice(0, 3);
-  const actions = [['➕', 'Add', () => go('add')], ['🔔', 'Bills', () => go('more', 'bills')], ['📈', 'Forecast', () => go('more', 'forecast')], ['🤝', 'Lend', () => go('more', 'lending')]];
+  const hero = [
+    { l: 'Safe to spend today', v: safe, s: `${daysLeft()} days left this month` },
+    { l: 'Left this month', v: left, s: `of ${m(budget)} budget` },
+    { l: 'Spent this month', v: spent, s: `${Math.round(pct)}% of your budget` },
+  ][mode];
+  const shown = useCount(hero.v);
+  const hr = new Date().getHours();
+  const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  const mood = !budget ? ['🎯', 'Set a budget'] : pct < 60 ? ['😎', 'On track'] : pct < 90 ? ['😅', 'Watch it'] : ['🔥', 'Over budget'];
+  const days = new Set(D.txAll.map((t) => t.occurred_on)); let streak = 0;
+  for (let i = 0; i < 60; i++) { if (days.has(daysAgo(i))) streak++; else if (i > 0) break; else if (i === 0) continue; }
+  const quick = D.cats.filter((c) => c.kind === 'expense').slice(0, 6);
+  const nb = upcoming(D.bills)[0];
+  const trip = D.trips[0]; const tripTotal = trip ? D.tripExp.filter((e) => e.trip_id === trip.id).reduce((s, e) => s + +e.amount, 0) : 0;
+  const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
+  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const gp = D.goals.length ? D.goals.reduce((s, g) => s + Math.min(1, +g.saved / (+g.target || 1)), 0) / D.goals.length * 100 : 0;
+  const lent = D.loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
+  const borrowed = D.loans.filter((l) => l.direction !== 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
+  const weekSpent = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= daysAgo(6)).reduce((s, t) => s + +t.amount, 0);
+  const urgent = nb && nb.inDays <= 3;
+  const tiles = [
+    { k: 'bills', ic: '🔔', t: 'Bill Radar', big: nb ? nb.name : 'No bills yet', sub: nb ? `${inLabel(nb.inDays)} · ${m(nb.amount)}` : 'Tap to add one', on: () => go('more', 'bills'), warn: urgent, wide: urgent },
+    { k: 'trip', ic: '✈️', t: 'Trip Split', big: trip ? trip.name : 'Start a trip', sub: trip ? `${m(tripTotal)} spent` : 'Split costs with friends', on: () => go('more', 'trips') },
+    { k: 'bud', ic: '🎛️', t: 'Budgets', ring: pct, big: budget ? Math.round(pct) + '% used' : 'Set limits', sub: budget ? `${m(left)} left` : 'Per category', on: () => go('more', 'budgets') },
+    { k: 'fc', ic: '📈', t: 'Forecast', big: m(cash), sub: 'Cash now · see where it heads', on: () => go('more', 'forecast') },
+    { k: 'nw', ic: '💎', t: 'Net Worth', big: m(net), sub: 'Assets minus debts', on: () => go('more', 'networth') },
+    { k: 'goal', ic: '🎯', t: 'Goals', ring: gp, big: D.goals.length ? Math.round(gp) + '%' : 'No goals', sub: D.goals.length ? `${D.goals.length} active` : 'Create one', on: () => go('goals') },
+    { k: 'loan', ic: '🤝', t: 'Lending', big: m(Math.abs(lent - borrowed)), sub: lent >= borrowed ? 'Owed to you' : 'You owe', on: () => go('more', 'lending') },
+    { k: 'zak', ic: '🌙', t: 'Zakat', big: m(Math.max(net, 0) * 0.025), sub: 'Estimated 2.5%', on: () => go('more', 'zakat') },
+    { k: 'fam', ic: '👨‍👩‍👧', t: 'Family', big: D.fams[0] ? D.fams[0].name : 'Add family', sub: D.fams[0] ? 'Combined view' : 'Share with partner', on: () => go('more', 'family') },
+  ];
+  if (urgent) tiles.sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
   return (
     <>
-      <div className="row"><div><span className="mut">Hello,</span><h1>{name}</h1></div>
+      <div className="row"><div><span className="mut">{greet},</span><h1>{name} <span className="wave">👋</span></h1></div>
         <button className="back" style={{ margin: 0 }} onClick={() => setHide(!hide)}>{hide ? '🙈' : '👁️'}</button></div>
-      <div className="stack"><div className="hero">
-        <div style={{ opacity: .85, fontSize: 13 }}>Safe to spend today</div>
-        <div className="big">{budget ? m(safe) : 'Set a budget'}</div>
-        <div style={{ opacity: .85, fontSize: 13 }}>{budget ? `${daysLeft()} days left this month` : 'Add limits in More → Smart Budgets'}</div>
+      <div className="chipsrow"><span className="chip">{mood[0]} {mood[1]}</span>{streak > 0 && <span className="chip">🔥 {streak}-day streak</span>}<span className="chip" onClick={() => setMode((mode + 1) % 3)}>👆 Tap card to flip</span></div>
+      <div className="stack" onClick={() => setMode((mode + 1) % 3)}><div className="hero">
+        <div className="row"><span style={{ opacity: .85, fontSize: 13 }}>{hero.l}</span><Ring pct={pct} size={44} color="#fff">{mood[0]}</Ring></div>
+        <div className="big" key={mode}>{budget ? m(shown) : 'Set a budget'}</div>
+        <div style={{ opacity: .85, fontSize: 13 }}>{budget ? hero.s : 'Add limits in Budgets below'}</div>
+        <div className="dots">{[0, 1, 2].map((i) => <i key={i} className={i === mode ? 'on' : ''} />)}</div>
       </div></div>
-      <div className="acts">{actions.map(([i, l, f]) => <button key={l} onClick={f}><span className="dot">{i}</span>{l}</button>)}</div>
-      <div className="card">
-        <div className="row"><b>This month</b><span className="pill">{Math.round(pct)}%</span></div>
-        <div className="bar" style={{ margin: '12px 0' }}><i style={{ width: pct + '%' }} /></div>
-        <div className="row mut"><span>Spent {m(spent)}</span><span>Budget {budget ? m(budget) : '—'}</span></div>
-      </div>
-      {due.length > 0 && (<>
-        <h2>Bill Radar</h2>
-        {due.map((b) => <div key={b.id} className="tx"><div className="dot">🔔</div><div style={{ flex: 1 }}><b>{b.name}</b><div className="mut">{inLabel(b.inDays)}</div></div><b>{m(b.amount)}</b></div>)}
+      <div className="acts">{[['➕', 'Expense', () => { setPreset({ kind: 'expense' }); go('add'); }], ['💰', 'Income', () => { setPreset({ kind: 'income' }); go('add'); }], ['✈️', 'Trip', () => go('more', 'trips')], ['🔔', 'Bills', () => go('more', 'bills')]].map(([i, l, f]) => <button key={l} onClick={f}><span className="dot">{i}</span>{l}</button>)}</div>
+      {quick.length > 0 && (<>
+        <div className="sec">Quick add</div>
+        <div className="qscroll">{quick.map((c) => <button key={c.id} className="qchip" onClick={() => { setPreset({ kind: 'expense', category_id: c.id }); go('add'); }}><span>{ICONS[c.name] || '💳'}</span>{c.name}</button>)}</div>
       </>)}
-      <h2>Recent activity</h2>
-      {D.tx.length === 0 && <p className="empty">No transactions yet.<br />Tap Add to log your first one.</p>}
-      {D.tx.slice(0, 8).map((t) => <TxRow key={t.id} t={t} m={m} />)}
+      <div className="sec">Your tools</div>
+      <div className="tiles">
+        {tiles.map((t) => (
+          <button key={t.k} className={'tile' + (t.warn ? ' warn' : '') + (t.wide ? ' wide' : '')} onClick={t.on}>
+            <div className="trow"><span className="ti2">{t.ic}</span>{t.ring !== undefined ? <Ring pct={t.ring} size={36} color="#18E0B0" /> : <span className="arrow">›</span>}</div>
+            <div className="tt">{t.t}</div>
+            <div className="tb">{t.big}</div>
+            <div className="ts">{t.sub}</div>
+          </button>
+        ))}
+      </div>
+      <div className="sec">This week</div>
+      <div className="card"><div className="row"><b>{m(weekSpent)}</b><span className="mut">last 7 days</span></div><PillChart txAll={D.txAll} /></div>
+      <div className="row"><div className="sec" style={{ margin: 0 }}>Recent activity</div><button className="btn sm ghost" onClick={() => go('clarity')}>See all</button></div>
+      <div style={{ height: 10 }} />
+      {D.tx.length === 0 && <p className="empty">No transactions yet.<br />Tap a Quick add chip or the + button.</p>}
+      {D.tx.slice(0, 5).map((t) => <TxRow key={t.id} t={t} m={m} />)}
     </>
   );
 }
@@ -209,9 +274,10 @@ function TxRow({ t, m }) {
   );
 }
 
-function Add({ D, uid, load, go, pop }) {
-  const [kind, setKind] = useState('expense');
-  const [f, setF] = useState({ amount: '', category_id: '', account_id: '', merchant: '', occurred_on: ymd(new Date()) });
+function Add({ D, uid, load, go, pop, preset, setPreset }) {
+  const [kind, setKind] = useState(preset?.kind || 'expense');
+  useEffect(() => { if (preset) setPreset(null); }, []); // eslint-disable-line
+  const [f, setF] = useState({ amount: '', category_id: preset?.category_id || '', account_id: '', merchant: '', occurred_on: ymd(new Date()) });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const cats = D.cats.filter((c) => c.kind === kind);
   async function save(e) {
