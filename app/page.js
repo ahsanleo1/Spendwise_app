@@ -477,110 +477,14 @@ function Family({ D, uid, load, m, go }) {
     const { data, error } = await supabase.from('families').insert({ name, owner_id: uid }).select().single();
     if (error) return setErr(error.message);
     await supabase.from('family_members').insert({ family_id: data.id, user_id: uid }); setName(''); load(); }
-  async function join(e) { e.preventDefault(); setErr(''); const { error } = await supabase.rpc('join_family', { code }); if (error) return setErr(error.message); setCode(''); load(); }
-  async function share(a, fid) { await supabase.from('accounts').update({ shared_family_id: fid }).eq('id', a.id); load(); }
-  const fam = D.fams[0];
-  const sharedIds = new Set(D.accts.filter((a) => a.shared_family_id).map((a) => a.id));
-  const ms = monthStart();
-  const txs = fam ? D.tx.filter((t) => sharedIds.has(t.account_id)).concat(D.famTx.filter((t) => t.occurred_on >= ms)) : [];
-  const spend = {}; let income = 0;
-  txs.forEach((t) => { if (t.kind === 'expense') spend[t.user_id] = (spend[t.user_id] || 0) + +t.amount; else income += +t.amount; });
-  const totalSpend = Object.values(spend).reduce((s, v) => s + v, 0);
-  const shared = fam ? D.goals.filter((g) => g.family_id === fam.id) : [];
-  const famAssets = D.accts.filter((a) => a.shared_family_id && !a.is_liability).concat(D.famAccts.filter((a) => !a.is_liability)).reduce((s, a) => s + +a.balance, 0);
-  return (
-    <>
-      <Back go={go} /><h1>Family Mode</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Combine shared accounts for family savings and spending.</p>
-      {err && <div className="err">{err}</div>}
-      {!fam ? (<>
-        <form onSubmit={create}><input placeholder="Family name (e.g. Sara and Omar)" value={name} onChange={(e) => setName(e.target.value)} required /><button className="btn">Create family</button></form>
-        <h2>Have an invite code?</h2>
-        <form onSubmit={join}><input placeholder="Invite code" value={code} onChange={(e) => setCode(e.target.value)} required /><button className="btn ghost">Join family</button></form>
-      </>) : (<>
-        <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>{fam.name} · this month</div>
-          <div className="big">{m(income - totalSpend)}</div>
-          <div className="row" style={{ fontSize: 13, opacity: .9 }}><span>Income {m(income)}</span><span>Spent {m(totalSpend)}</span></div></div>
-        <div className="card"><div className="row"><b>Family savings pool</b><b>{m(famAssets)}</b></div><p className="mut" style={{ marginTop: 4 }}>Total of all accounts marked Shared.</p></div>
-        <div className="card"><b>Who spent what</b>
-          {Object.keys(spend).length === 0 && <p className="mut" style={{ marginTop: 8 }}>No shared spending yet. Mark an account Shared and log expenses on it.</p>}
-          {Object.entries(spend).map(([u, v]) => (<div key={u} style={{ marginTop: 12 }}><div className="row"><span>{u === uid ? 'You' : D.names[u] || 'Partner'}</span><span className="mut">{m(v)}</span></div>
-            <div className="bar" style={{ marginTop: 6 }}><i style={{ width: (v / totalSpend) * 100 + '%' }} /></div></div>))}</div>
-        {shared.length > 0 && <><h2>Shared goals</h2>{shared.map((g) => { const p = Math.min(100, (g.saved / g.target) * 100); return (
-          <div key={g.id} className="card"><div className="row"><b>{g.name}</b><span className="pill">{Math.round(p)}%</span></div><div className="bar" style={{ margin: '10px 0' }}><i style={{ width: p + '%' }} /></div><span className="mut">{m(g.saved)} of {m(g.target)}</span></div>); })}</>}
-        <div className="card"><b>Invite your partner</b><p className="mut" style={{ marginTop: 6 }}>Invite code: <span className="pill">{fam.invite_code}</span></p></div>
-        <h2>Your accounts</h2>
-        {D.accts.map((a) => <div key={a.id} className="tx"><div className="dot">💰</div><div style={{ flex: 1 }}><b>{a.name}</b></div>
-          <button className={'btn sm ' + (a.shared_family_id ? '' : 'ghost')} onClick={() => share(a, a.shared_family_id ? null : fam.id)}>{a.shared_family_id ? 'Shared' : 'Private'}</button></div>)}
-        <p className="mut" style={{ marginTop: 12 }}>Only accounts marked Shared are visible to your family.</p>
-      </>)}
-    </>
-  );
-}
-
-function Privacy({ D, uid, load, go, hide, setHide }) {
-  async function t() { const v = !hide; setHide(v); await supabase.from('profiles').update({ privacy_mode: v }).eq('id', uid); load(); }
-  return (
-    <>
-      <Back go={go} /><h1>Privacy Mode</h1>
-      <div className="card row"><div><b>Hide balances</b><div className="mut">Mask amounts across the app</div></div><button className={'btn sm ' + (hide ? '' : 'ghost')} onClick={t}>{hide ? 'On' : 'Off'}</button></div>
-    </>
-  );
-}
-
-/* ===================== Trip Split (Splitwise-style) ===================== */
-const r2 = (n) => Math.round(n * 100) / 100;
-function calcOwed(type, amount, sel) {
-  const a = +amount; let raw;
-  if (type === 'equal') raw = sel.map(() => a / sel.length);
-  else if (type === 'shares') { const t = sel.reduce((s, x) => s + (+x.v || 0), 0); raw = sel.map((x) => (t ? (a * (+x.v || 0)) / t : 0)); }
-  else if (type === 'percent') raw = sel.map((x) => (a * (+x.v || 0)) / 100);
-  else raw = sel.map((x) => +x.v || 0);
-  const out = raw.map(r2);
-  if (type !== 'exact' && out.length) { const diff = r2(a - out.reduce((s, x) => s + x, 0)); out[out.length - 1] = r2(out[out.length - 1] + diff); }
-  return out;
-}
-function tripBalances(members, exps, splits, pays) {
-  const b = {}; members.forEach((x) => { b[x.id] = { paid: 0, owed: 0, net: 0 }; });
-  exps.forEach((e) => { if (b[e.paid_by]) b[e.paid_by].paid += +e.amount; });
-  splits.forEach((s) => { if (b[s.member_id]) b[s.member_id].owed += +s.owed; });
-  members.forEach((x) => { b[x.id].net = b[x.id].paid - b[x.id].owed; });
-  pays.forEach((p) => { if (b[p.from_member]) b[p.from_member].net += +p.amount; if (b[p.to_member]) b[p.to_member].net -= +p.amount; });
-  const cr = [], de = [];
-  members.forEach((x) => { const n = r2(b[x.id].net); if (n > 0.5) cr.push({ id: x.id, n }); else if (n < -0.5) de.push({ id: x.id, n: -n }); });
-  cr.sort((a, c) => c.n - a.n); de.sort((a, c) => c.n - a.n);
-  const moves = []; let i = 0, j = 0;
-  while (i < de.length && j < cr.length) { const t = r2(Math.min(de[i].n, cr[j].n)); moves.push({ from: de[i].id, to: cr[j].id, amount: t }); de[i].n = r2(de[i].n - t); cr[j].n = r2(cr[j].n - t); if (de[i].n <= 0.5) i++; if (cr[j].n <= 0.5) j++; }
-  return { b, moves };
-}
-
-function Trips({ D, uid, m, go }) {
-  const [trips, setTrips] = useState([]); const [cur, setCur] = useState(null);
-  const [name, setName] = useState(''); const [code, setCode] = useState(''); const [err, setErr] = useState('');
-  const loadT = useCallback(async () => { const { data } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); setTrips(data || []); }, []);
-  useEffect(() => { loadT(); }, [loadT]);
-  async function create(e) {
-    e.preventDefault(); setErr('');
-    const { data, error } = await supabase.from('trips').insert({ name }).select().single();
-    if (error) return setErr(error.message);
-    await supabase.from('trip_members').insert({ trip_id: data.id, user_id: uid, name: (D.profile?.full_name || 'Me').split(' ')[0] });
-    setName(''); await loadT(); setCur(data);
-  }
-  async function join(e) {
-    e.preventDefault(); setErr('');
-    const { data, error } = await supabase.rpc('join_trip', { code });
-    if (error) return setErr(error.message);
-    setCode(''); await loadT(); const t = (await supabase.from('trips').select('*').eq('id', data).single()).data; if (t) setCur(t);
-  }
   if (cur) return <TripDetail trip={cur} uid={uid} m={m} back={() => { setCur(null); loadT(); }} />;
   return (
     <>
-      <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Share trip costs with friends. See who owes whom.</p>
+      <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Add your travel mates by name and split costs. For your own record.</p>
       {trips.length === 0 && <p className="empty">No trips yet. Create one below.</p>}
-      {trips.map((t) => <button key={t.id} className="menu" onClick={() => setCur(t)}><span className="dot">✈️</span><span style={{ flex: 1 }}><b>{t.name}</b><br /><span className="mut">Code {t.join_code}</span></span>›</button>)}
+      {trips.map((t) => <button key={t.id} className="menu" onClick={() => setCur(t)}><span className="dot">✈️</span><span style={{ flex: 1 }}><b>{t.name}</b></span>›</button>)}
       <h2>Create a trip</h2>
       <form onSubmit={create}><input placeholder="Trip name, e.g. Hunza 2027" value={name} onChange={(e) => setName(e.target.value)} required />{err && <div className="err">{err}</div>}<button className="btn">Create trip</button></form>
-      <h2>Join with a code</h2>
-      <form onSubmit={join}><input placeholder="6-letter trip code" value={code} onChange={(e) => setCode(e.target.value)} required /><button className="btn ghost">Join trip</button></form>
     </>
   );
 }
@@ -632,10 +536,9 @@ function TripDetail({ trip, uid, m, back }) {
       </>)}
 
       {tab === 'mem' && (<>
-        {mem.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.user_id ? 'Has the app' : 'Added by name'}</div></div>{x.user_id !== uid && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delMem(x)}>✕</button>}</div>)}
-        <h2>Add a person</h2>
+        {mem.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.user_id === uid ? 'You' : 'Trip mate'}</div></div>{x.user_id !== uid && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delMem(x)}>✕</button>}</div>)}
+        <h2>Add a trip mate</h2>
         <form onSubmit={addMem}><input placeholder="Name, e.g. Bilal" value={nm} onChange={(e) => setNm(e.target.value)} /><button className="btn">Add person</button></form>
-        <div className="card" style={{ marginTop: 14 }}><div className="mut">Friends with the app can join with this code</div><div className="row" style={{ marginTop: 6 }}><b style={{ fontSize: 24, letterSpacing: 3 }}>{trip.join_code}</b><button className="btn sm ghost" onClick={() => navigator.clipboard?.writeText(trip.join_code)}>Copy</button></div></div>
       </>)}
     </>
   );
