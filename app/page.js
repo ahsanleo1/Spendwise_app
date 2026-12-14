@@ -405,15 +405,91 @@ async function shrink(file) {
   return c;
 }
 
+const AGRAD = { cash: ['#2DD4A0', '#12705A'], bank: ['#9C6CF0', '#5B3CC4'], wallet: ['#FF7AB6', '#B83A7A'], card: ['#FFC266', '#C27A1C'] };
+function useSwipe(next, prev) {
+  const s = useRef({ x: 0, sw: false });
+  return {
+    s,
+    onPointerDown: (e) => { s.current.x = e.clientX; s.current.sw = false; },
+    onPointerUp: (e) => { const dx = e.clientX - s.current.x; if (Math.abs(dx) > 36) { s.current.sw = true; if (dx < 0) next(); else prev(); } },
+  };
+}
+const ringOff = (i, idx, n) => { let o = (((i - idx) % n) + n) % n; if (o > n / 2) o -= n; return o; };
+function AcctRing({ accts, idx, setIdx }) {
+  const n = accts.length;
+  const sw = useSwipe(() => setIdx((idx + 1) % n), () => setIdx((idx - 1 + n) % n));
+  if (!n) return <p className="empty">Add an account in More → Accounts first.</p>;
+  return (
+    <>
+      <div className="ring" onPointerDown={sw.onPointerDown} onPointerUp={sw.onPointerUp}>
+        {accts.map((a, i) => {
+          const o = ringOff(i, idx, n), ao = Math.abs(o);
+          const [c1, c2] = AGRAD[a.kind] || ['#18A0B0', '#0C6270'];
+          const st = o === 0 ? { transform: 'translate(-50%,8px) scale(1.06)', zIndex: 10, filter: 'none', boxShadow: `0 16px 34px rgba(0,0,0,.55),0 0 34px ${c1}` }
+            : ao === 1 ? { transform: `translate(calc(-50% + ${o * 112}px),0) rotateY(${-o * 35}deg) scale(.84)`, zIndex: 5, filter: 'brightness(.7)' }
+            : { transform: 'translate(-50%,-14px) scale(.82)', zIndex: 1, filter: 'brightness(.55)', opacity: ao === 2 ? 1 : 0 };
+          const bal = (a.is_liability ? -1 : 1) * +a.balance;
+          return (
+            <div key={a.id} className={'acard' + (o === 0 ? ' sel' : '')} style={{ background: `linear-gradient(135deg,${c1},${c2})`, ...st }}
+              onClick={() => { if (!sw.s.current.sw && o !== 0) setIdx(i); }}>
+              <b>{a.name}</b><div className="ak">{a.is_liability ? 'Credit' : a.kind}</div>
+              <div className="abal">{bal < 0 ? '−' : ''}{Math.abs(Math.round(bal)).toLocaleString('en-US')}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="rdots">{accts.map((a, i) => <i key={a.id} className={i === idx ? 'on' : ''} />)}</div>
+    </>
+  );
+}
+function CatRing({ cats, idx, setIdx }) {
+  const n = cats.length;
+  const sw = useSwipe(() => setIdx((idx + 1) % n), () => setIdx((idx - 1 + n) % n));
+  if (!n) return null;
+  return (
+    <div className="cring" onPointerDown={sw.onPointerDown} onPointerUp={sw.onPointerUp}>
+      {cats.map((c, i) => {
+        const o = ringOff(i, idx, n), ao = Math.abs(o);
+        const th = (Math.min(ao, 2) * 42 * Math.PI / 180) * Math.sign(o), cs = Math.cos(th), hid = ao > 2;
+        return (
+          <div key={c.id} className={'cchip' + (o === 0 ? ' on' : '')}
+            style={{ transform: `translate(calc(-50% + ${Math.sin(th) * 118}px),${-(1 - cs) * 20}px) scale(${0.78 + 0.22 * cs}${o === 0 ? ' ' : ''})`, zIndex: Math.round(5 + cs * 5), filter: `brightness(${0.6 + 0.4 * cs})`, opacity: hid ? 0 : 1, pointerEvents: hid ? 'none' : 'auto' }}
+            onClick={() => { if (!sw.s.current.sw && o !== 0) setIdx(i); }}>
+            <span>{ICONS[c.name] || '💳'}</span><span className="ct">{c.name}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+const fmtAmt = (a) => { if (!a) return '0'; const [i, d] = a.split('.'); return (+i || 0).toLocaleString('en-US') + (a.includes('.') ? '.' + (d || '') : ''); };
+const wd = (d) => new Date(d + 'T00:00:00').toLocaleDateString('en', { weekday: 'short', day: 'numeric' });
+
 function Add({ D, uid, load, go, pop, preset, setPreset }) {
   const [kind, setKind] = useState(preset?.kind || 'expense');
   const pf = useRef(preset?.scanFile || null);
   useEffect(() => { if (preset) setPreset(null); }, []); // eslint-disable-line
   useEffect(() => { if (pf.current) { const fl = pf.current; pf.current = null; runScan(fl); } }, []); // eslint-disable-line
-  const [f, setF] = useState({ amount: '', category_id: preset?.category_id || '', account_id: '', to_account_id: '', merchant: '', occurred_on: ymd(new Date()) });
+  const today = ymd(new Date()), yest = daysAgo(1);
+  const [f, setF] = useState({ amount: '', to_account_id: '', merchant: '', occurred_on: today });
+  const cats = D.cats.filter((c) => c.kind === kind);
+  const [ai, setAi] = useState(0);
+  const [ci, setCi] = useState(Math.max(0, cats.findIndex((c) => c.id === preset?.category_id)));
+  const first = useRef(true), want = useRef(null);
+  useEffect(() => { if (first.current) { first.current = false; return; } setCi(want.current ?? 0); want.current = null; }, [kind]);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [scan, setScan] = useState(''); const [pv, setPv] = useState('');
-  const cats = D.cats.filter((c) => c.kind === kind);
+  const accId = D.accts[ai]?.id || null;
+  const catId = kind === 'transfer' ? null : cats[ci]?.id || null;
+  const ok = +f.amount > 0;
+  const press = (k) => setF((o) => {
+    let a = o.amount;
+    if (k === '⌫') return { ...o, amount: a.slice(0, -1) };
+    if (k === '.') return a.includes('.') ? o : { ...o, amount: (a || '0') + '.' };
+    if (a.includes('.') ? a.split('.')[1].length >= 2 : a.replace('.', '').length >= 9) return o;
+    if (a === '0') a = '';
+    return { ...o, amount: a + k };
+  });
   function onFile(e) { const file = e.target.files?.[0]; e.target.value = ''; if (file) runScan(file); }
   async function runScan(file) {
     setErr(''); setScan('Reading image…'); setPv(URL.createObjectURL(file));
@@ -423,43 +499,58 @@ function Add({ D, uid, load, go, pop, preset, setPreset }) {
       const w = await T.createWorker('eng', 1, { logger: (m) => { if (m.status === 'recognizing text') setScan('Reading text… ' + Math.round(m.progress * 100) + '%'); else if (m.status) setScan(m.status.includes('load') || m.status.includes('init') ? 'Preparing scanner (first time only)…' : scan); } });
       const { data } = await w.recognize(cv); await w.terminate();
       const r = parseReceipt(data.text || '');
-      const k2 = r.income ? 'income' : 'expense'; setKind(k2);
+      const k2 = r.income ? 'income' : 'expense';
       const past = D.txAll.find((t) => r.merchant && t.merchant && t.merchant.toLowerCase().includes(r.merchant.toLowerCase().slice(0, 8)));
-      setF((o) => ({ ...o, amount: r.amount ? String(r.amount) : o.amount, merchant: r.merchant || o.merchant, occurred_on: r.date || o.occurred_on, category_id: past?.category_id || o.category_id, account_id: past?.account_id || o.account_id }));
-      setScan(r.amount ? `✅ Found ${r.amount.toLocaleString()}${r.merchant ? ' · ' + r.merchant : ''}${past ? ' · category remembered' : ''}. Check below, then save.` : '⚠️ Could not read an amount. Fill it in below.');
+      const idx = D.cats.filter((c) => c.kind === k2).findIndex((c) => c.id === past?.category_id);
+      want.current = idx >= 0 ? idx : null; setKind(k2); if (idx >= 0) setCi(idx);
+      const ax = D.accts.findIndex((x) => x.id === past?.account_id); if (ax >= 0) setAi(ax);
+      setF((o) => ({ ...o, amount: r.amount ? String(r.amount) : o.amount, merchant: r.merchant || o.merchant, occurred_on: r.date || o.occurred_on }));
+      setScan(r.amount ? `✅ Found ${r.amount.toLocaleString()}${r.merchant ? ' · ' + r.merchant : ''}${past ? ' · category remembered' : ''}. Check below, then save.` : '⚠️ Could not read an amount. Type it below.');
     } catch (x) { setScan('⚠️ Could not read this image. Try a clearer, closer photo or enter manually.'); }
   }
-  async function save(e) {
-    e.preventDefault(); setErr(''); setBusy(true);
-    if (kind === 'transfer' && (!f.account_id || f.account_id === f.to_account_id)) { setBusy(false); return setErr('Pick a From account, and a different To account.'); }
+  async function save() {
+    setErr('');
+    if (!ok) return setErr('Type an amount first.');
+    if (kind === 'transfer' && (!accId || accId === f.to_account_id)) return setErr('Swipe to the From account, and pick a different To account.');
+    setBusy(true);
     const { error } = await supabase.from('transactions').insert({
-      user_id: uid, kind, amount: +f.amount, category_id: kind === 'transfer' ? null : f.category_id || null, account_id: f.account_id || null,
+      user_id: uid, kind, amount: +f.amount, category_id: catId, account_id: accId,
       to_account_id: kind === 'transfer' ? f.to_account_id || null : null, merchant: f.merchant || null, occurred_on: f.occurred_on,
     });
     if (error) { setBusy(false); return setErr(error.message); }
     const adj = async (id, delta) => { const a = D.accts.find((x) => x.id === id); if (a) await supabase.from('accounts').update({ balance: +a.balance + (a.is_liability ? -delta : delta) }).eq('id', id); };
-    if (f.account_id) await adj(f.account_id, kind === 'income' ? +f.amount : -f.amount);
+    if (accId) await adj(accId, kind === 'income' ? +f.amount : -f.amount);
     if (kind === 'transfer' && f.to_account_id) await adj(f.to_account_id, +f.amount);
     setBusy(false);
     await load(); go('home'); pop(kind === 'income' ? '💰' : kind === 'transfer' ? '🔁' : '🧾', kind === 'income' ? 'Income added' : kind === 'transfer' ? 'Transfer saved' : 'Expense saved', `PKR ${(+f.amount).toLocaleString('en-US')}${f.merchant ? ' · ' + f.merchant : ''}`);
   }
+  const kc = kind === 'income' ? '#5CF2C8' : kind === 'transfer' ? '#FFC266' : '#FF7A80';
+  const custom = f.occurred_on !== today && f.occurred_on !== yest;
+  const setDate = (d) => setF((o) => ({ ...o, occurred_on: d }));
+  const rows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['.', '0', '⌫']];
+  const side = [
+    <button key="s0" type="button" className={'dside' + (f.occurred_on === today ? ' on' : '')} onClick={() => setDate(today)}><small>{wd(today)}</small><b>Today</b></button>,
+    <button key="s1" type="button" className={'dside' + (f.occurred_on === yest ? ' on' : '')} onClick={() => setDate(yest)}><small>{wd(yest)}</small><b>Yesterday</b></button>,
+    <label key="s2" className={'dside pick' + (custom ? ' on' : '')}><small>{custom ? wd(f.occurred_on) : '📅'}</small><b>{custom ? 'Custom' : 'Pick'}</b><input type="date" max={today} value={f.occurred_on} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>,
+    <button key="s3" type="button" className="ksave" disabled={busy || !ok} onClick={save}>{busy ? '…' : 'Save ✓'}</button>,
+  ];
+  const cells = [];
+  rows.forEach((row, r) => { row.forEach((k) => cells.push(<button key={k} type="button" className="kkey" onClick={() => press(k)}>{k}</button>)); cells.push(side[r]); });
   return (
-    <>
-      <h1>Add entry</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Log money in or out.</p>
-      <label className="scanbtn"><input type="file" accept="image/*" onChange={onFile} hidden />📷 Scan receipt or upload screenshot</label>
-      {scan && <div className="scanres">{pv && <img src={pv} alt="" />}<span>{scan}</span></div>}
+    <div className="tp" style={{ '--kc': kc }}>
       <div className="seg">{['expense', 'income', 'transfer'].map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'expense' ? 'Expense' : k === 'income' ? 'Income' : 'Transfer'}</button>)}</div>
-      <form onSubmit={save}>
-        <input type="number" inputMode="decimal" min="1" step="any" placeholder="Amount (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ fontSize: 28, fontWeight: 700 }} />
-        {kind !== 'transfer' && <select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">Category</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
-        <select value={f.account_id} onChange={(e) => setF({ ...f, account_id: e.target.value })}><option value="">{kind === 'transfer' ? 'From account' : 'Account'}</option>{D.accts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-        {kind === 'transfer' && <select value={f.to_account_id} onChange={(e) => setF({ ...f, to_account_id: e.target.value })}><option value="">To account (leave empty for a credit card or outside)</option>{D.accts.filter((a) => a.id !== f.account_id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
-        <input placeholder="Merchant or note" value={f.merchant} onChange={(e) => setF({ ...f, merchant: e.target.value })} />
-        <input type="date" value={f.occurred_on} onChange={(e) => setF({ ...f, occurred_on: e.target.value })} />
-        {err && <div className="err">{err}</div>}
-        <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save entry'}</button>
-      </form>
-    </>
+      <AcctRing accts={D.accts} idx={ai} setIdx={setAi} />
+      {kind !== 'transfer' ? <CatRing cats={cats} idx={ci} setIdx={setCi} />
+        : <select className="tosel" value={f.to_account_id} onChange={(e) => setF({ ...f, to_account_id: e.target.value })}><option value="">To account (empty = credit card or outside)</option>{D.accts.filter((a) => a.id !== accId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+      <div className="amrow">
+        <div><div className="mut amlab">AMOUNT · PKR</div><div className={'amv' + (f.amount ? '' : ' ph')}><small>Rs</small>{fmtAmt(f.amount)}<i className="caret" /></div></div>
+        <label className="scanchip">📷<input type="file" accept="image/*" onChange={onFile} hidden /></label>
+      </div>
+      {scan && <div className="scanres">{pv && <img src={pv} alt="" />}<span>{scan}</span></div>}
+      <input className="note" placeholder="Merchant or note (optional)" value={f.merchant} onChange={(e) => setF({ ...f, merchant: e.target.value })} />
+      {err && <div className="err">{err}</div>}
+      <div className="kgrid">{cells}</div>
+    </div>
   );
 }
 

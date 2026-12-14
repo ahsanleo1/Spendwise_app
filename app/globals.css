@@ -234,3 +234,36 @@ button:active:not(.orb){transform:scale(.95)}
 .nav button.orb.open .ic{transform:rotate(135deg)}
 .nav button.orb.open{box-shadow:0 0 56px rgba(24,224,176,.9)}
 .nav{z-index:50}
+
+/* typepad add */
+.tp .seg{margin-bottom:8px}
+.ring{position:relative;height:132px;perspective:800px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.acard{position:absolute;left:50%;top:4px;width:190px;height:116px;border-radius:22px;padding:12px 14px;color:#fff;border:1.5px solid rgba(255,255,255,.3);overflow:hidden;cursor:pointer;transition:transform .5s cubic-bezier(.2,.9,.3,1.1),filter .4s,opacity .4s,box-shadow .4s;box-shadow:0 12px 26px rgba(0,0,0,.5),inset 0 2px 0 rgba(255,255,255,.45)}
+.acard:before{content:'';position:absolute;left:-20%;top:-60%;width:140%;height:100%;background:linear-gradient(115deg,rgba(255,255,255,.35),transparent 45%);transform:rotate(-8deg)}
+.acard:after{content:'';position:absolute;right:12px;top:12px;width:26px;height:19px;border-radius:5px;background:linear-gradient(135deg,#ffe9a8,#c9a24a)}
+.acard.sel{border-color:rgba(255,255,255,.85)}
+.acard b{font-size:16px;position:relative}.acard .ak{font-size:10px;opacity:.8;letter-spacing:1.5px;text-transform:uppercase;margin-top:3px;position:relative}
+.acard .abal{position:absolute;left:14px;bottom:10px;font-size:24px;font-weight:300;letter-spacing:-.5px}
+.rdots{display:flex;justify-content:center;gap:7px;margin:2px 0 8px}.rdots i{width:7px;height:7px;border-radius:4px;background:rgba(255,255,255,.3);transition:all .3s}.rdots i.on{width:20px;background:#fff;box-shadow:0 0 10px #fff}
+.cring{position:relative;height:48px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.cchip{position:absolute;left:50%;top:2px;width:124px;height:40px;border-radius:20px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;font-size:14px;font-weight:600;white-space:nowrap;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.18);cursor:pointer;transition:transform .45s cubic-bezier(.2,.9,.3,1.1),filter .35s,opacity .3s}
+.cchip .ct{overflow:hidden;text-overflow:ellipsis}
+.cchip.on{border-color:var(--kc);background:rgba(255,255,255,.14);background:color-mix(in srgb,var(--kc) 38%,transparent);box-shadow:0 0 22px color-mix(in srgb,var(--kc) 60%,transparent)}
+.tp .tosel{margin:4px 0 8px}
+.amrow{display:flex;justify-content:space-between;align-items:flex-end;margin:6px 0 4px}
+.amlab{font-size:11px;letter-spacing:2px}
+.amv{font-size:54px;font-weight:200;letter-spacing:-2px;line-height:1.05;text-shadow:0 0 30px color-mix(in srgb,var(--kc) 55%,transparent)}.amv.ph{opacity:.45}
+.amv small{font-size:20px;opacity:.6;margin-right:6px;letter-spacing:0}
+.caret{display:inline-block;width:3px;height:44px;background:var(--g);margin-left:4px;vertical-align:-6px;box-shadow:0 0 12px var(--g);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.scanchip{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:20px;cursor:pointer;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.25);margin-bottom:6px}
+.tp .note{padding:10px 14px;margin:2px 0 10px;border-radius:14px;font-size:14px}
+.kgrid{display:grid;grid-template-columns:repeat(3,1fr) 1.2fr;gap:9px}
+.kkey{height:54px;border-radius:27px;font-size:22px;color:#fff;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.2);box-shadow:inset 0 1px 0 rgba(255,255,255,.25);transition:transform .12s,background .12s;-webkit-tap-highlight-color:transparent}
+.kkey:active{transform:scale(.92);background:rgba(255,255,255,.24)}
+.dside{position:relative;height:54px;border-radius:16px;background:rgba(255,255,255,.07);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1.5px solid transparent;cursor:pointer;overflow:hidden}
+.dside small{font-size:11px;opacity:.7;letter-spacing:.5px}.dside b{font-size:14px}
+.dside.on{background:linear-gradient(145deg,#9C8FF0,#18E0B0);color:#07051A;box-shadow:0 0 22px rgba(24,224,176,.5)}.dside.on small{opacity:.8}
+.dside.pick{border:1.5px dashed rgba(255,255,255,.35)}.dside.pick.on{border-color:transparent}
+.dside input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;padding:0;border:0}
+.ksave{height:54px;border-radius:27px;background:linear-gradient(135deg,#9C8FF0,#18E0B0);color:#07051A;font-weight:800;font-size:17px;box-shadow:0 0 26px rgba(24,224,176,.6);transition:transform .12s}.ksave:active{transform:scale(.94)}.ksave:disabled{opacity:.4;box-shadow:none}
