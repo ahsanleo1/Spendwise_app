@@ -315,13 +315,29 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   );
 }
 
-function PillChart({ txAll }) {
-  const days = []; for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(d); }
-  const vals = days.map((d) => txAll.filter((t) => t.kind === 'expense' && t.occurred_on === ymd(d)).reduce((s, t) => s + +t.amount, 0));
+function PillChart({ txAll, per = '7D' }) {
+  const now = new Date(); const B = [];
+  const day = (d) => { const k = ymd(d); return { s: k, e: k, l: 'SMTWTFS'[d.getDay()], n: d.getDate() }; };
+  if (per === '7D' || per === '30D' || per === 'MO') {
+    const n = per === '7D' ? 7 : per === '30D' ? 30 : now.getDate();
+    for (let i = n - 1; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); B.push(day(d)); }
+    if (per !== '7D') B.forEach((x, i) => { x.l = (B.length - 1 - i) % 5 === 0 ? String(x.n) : ''; });
+  } else if (per === '3M') {
+    for (let i = 12; i >= 0; i--) { const e = new Date(); e.setDate(e.getDate() - i * 7); const st = new Date(e); st.setDate(st.getDate() - 6); B.push({ s: ymd(st), e: ymd(e), l: i % 2 === 0 ? String(st.getDate()) : '' }); }
+  } else {
+    const first = txAll.length ? txAll[txAll.length - 1].occurred_on : ymd(now);
+    let y = +first.slice(0, 4), mo = +first.slice(5, 7) - 1;
+    while (y < now.getFullYear() || (y === now.getFullYear() && mo <= now.getMonth())) {
+      const st = new Date(y, mo, 1), en = new Date(y, mo + 1, 0);
+      B.push({ s: ymd(st), e: ymd(en), l: st.toLocaleString('en', { month: 'short' }) });
+      mo++; if (mo > 11) { mo = 0; y++; }
+    }
+  }
+  const vals = B.map((x) => txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= x.s && t.occurred_on <= x.e).reduce((s, t) => s + +t.amount, 0));
   const max = Math.max(...vals, 1);
   return (
-    <div className="pills">{vals.map((v, i) => (
-      <div key={i} className="pcol"><div className="ptrack"><div className={'pfill' + (i === 6 ? ' today' : '')} style={{ height: Math.max(8, (v / max) * 100) + '%' }} /></div><span>{'SMTWTFS'[days[i].getDay()]}</span></div>
+    <div className={'pills' + (B.length > 14 ? ' dense' : '')}>{vals.map((v, i) => (
+      <div key={i} className="pcol"><div className="ptrack"><div className={'pfill' + (i === vals.length - 1 ? ' today' : '')} style={{ height: Math.max(v ? 8 : 4, (v / max) * 100) + '%' }} /></div><span>{B[i].l}</span></div>
     ))}</div>
   );
 }
@@ -396,8 +412,8 @@ function Clarity({ D, m }) {
   return (
     <>
       <h1>Clarity</h1><p className="mut" style={{ margin: '4px 0 12px' }}>Where your money went.</p>
-      <div className="card"><div className="row"><b>Last 7 days</b><span className="pill">{m(week)}</span></div><PillChart txAll={D.txAll} /></div>
       <div className="cper">{CPER.map(([k, l]) => <button key={k} className={per === k ? 'on' : ''} onClick={() => { setPer(k); setOpen(null); }}>{k === 'MO' ? 'Month' : k === 'ALL' ? 'All' : k}</button>)}</div>
+      <div className="card"><div className="row"><b>{{ '7D': 'Last 7 days', '30D': 'Last 30 days', MO: 'This month', '3M': 'Last 3 months', ALL: 'All time' }[per]}</b><span className="pill">{m(total)}</span></div><PillChart txAll={D.txAll} per={per} /></div>
       <div className="row" style={{ gap: 10 }}>
         <div className="card" style={{ flex: 1 }}><div className="mut">Income</div><b className="pos">{m(income)}</b></div>
         <div className="card" style={{ flex: 1 }}><div className="mut">Spent</div><b>{m(total)}</b></div>
@@ -412,8 +428,8 @@ function Clarity({ D, m }) {
         return (
           <div key={n} className={'card acc' + (isOpen ? ' open' : '')}>
             <div className="row" onClick={() => { setOpen(isOpen ? null : n); setMore(false); }} style={{ cursor: 'pointer' }}>
-              <span>{ICONS[n] || '💳'} <b>{n}</b><span className="mut"> · {o.list.length}× · avg {m(o.v / o.list.length).replace('PKR ', '')}</span></span>
-              <span>{m(o.v)} <span className="mut">{isOpen ? '▴' : '▾'}</span></span>
+              <span><span>{ICONS[n] || '💳'} <b>{n}</b></span><div className="mut" style={{ fontSize: 12 }}>{o.list.length}× · avg {m(o.v / o.list.length).replace('PKR ', '')}</div></span>
+              <span style={{ whiteSpace: 'nowrap' }}>{m(o.v)} <span className="mut">{isOpen ? '▴' : '▾'}</span></span>
             </div>
             <div className="bar" style={{ marginTop: 10 }}><i style={{ width: (o.v / total) * 100 + '%' }} /></div>
             {isOpen && (

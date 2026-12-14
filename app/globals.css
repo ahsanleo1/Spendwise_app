@@ -211,3 +211,5 @@ button:active:not(.orb){transform:scale(.95)}
 .mbars i{width:100%;border-radius:10px 10px 4px 4px;background:linear-gradient(to top,#9C8FF055,#18E0B0);box-shadow:0 0 12px rgba(24,224,176,.4)}
 .mbars span{font-size:11px;opacity:.65}.mbars b{font-size:11px}
 .link{background:none;border:0;color:#B9A8FF;font-weight:800;padding:8px 0}
+
+.pills.dense{gap:3px}.pills.dense .pcol span{font-size:9px;height:12px;white-space:nowrap;overflow:visible}.pills.dense .ptrack{border-radius:6px}
