@@ -178,7 +178,7 @@ const Ring = ({ pct, size = 46, color = '#18E0B0', children }) => {
 };
 
 function Home({ D, m, hide, setHide, name, go, setPreset }) {
-  const [mode, setMode] = useState(0);
+  const [mode, setMode] = useState(0); const [burst, setBurst] = useState(null);
   const spent = D.tx.filter((t) => t.kind === 'expense').reduce((s, t) => s + +t.amount, 0);
   const budget = D.budgets.reduce((s, b) => s + +b.monthly_limit, 0);
   const left = Math.max(budget - spent, 0);
@@ -217,6 +217,19 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
     { k: 'zak', ic: '🌙', t: 'Zakat', big: m(Math.max(net, 0) * 0.025), sub: 'Estimated 2.5%', on: () => go('more', 'zakat') },
     { k: 'fam', ic: '👨‍👩‍👧', t: 'Family', big: D.fams[0] ? D.fams[0].name : 'Add family', sub: D.fams[0] ? 'Combined view' : 'Share with partner', on: () => go('more', 'family') },
   ];
+  const exp = () => { setPreset({ kind: 'expense' }); go('add'); };
+  const acts = {
+    bills: [['➕', 'Add bill', () => go('more', 'bills')], ['💸', 'Expense', exp], ['📈', 'Forecast', () => go('more', 'forecast')]],
+    trip: [['➕', 'Expense', () => { setPreset({ trip: true, tab: 'exp' }); go('more', 'trips'); }], ['⚖️', 'Settle up', () => { setPreset({ trip: true, tab: 'bal' }); go('more', 'trips'); }], ['👥', 'People', () => { setPreset({ trip: true, tab: 'mem' }); go('more', 'trips'); }]],
+    bud: [['🎛️', 'Set limits', () => go('more', 'budgets')], ['💸', 'Expense', exp], ['📈', 'Forecast', () => go('more', 'forecast')]],
+    fc: [['🔔', 'Bills', () => go('more', 'bills')], ['💸', 'Expense', exp], ['💎', 'Net worth', () => go('more', 'networth')]],
+    nw: [['💎', 'Accounts', () => go('more', 'networth')], ['📈', 'Forecast', () => go('more', 'forecast')], ['🌙', 'Zakat', () => go('more', 'zakat')]],
+    goal: [['💰', 'Add money', () => { setPreset({ goal: D.goals[0]?.id }); go('goals'); }], ['📖', 'History', () => { setPreset({ goal: D.goals[0]?.id }); go('goals'); }], ['➕', 'New goal', () => go('goals')]],
+    loan: [['🤝', 'Open ledger', () => go('more', 'lending')], ['💸', 'Expense', exp]],
+    zak: [['🌙', 'Calculate', () => go('more', 'zakat')], ['💎', 'Net worth', () => go('more', 'networth')]],
+    fam: [['👨‍👩‍👧', 'Family', () => go('more', 'family')], ['🎯', 'Goals', () => go('goals')]],
+  };
+  const bt = tiles.find((t) => t.k === burst);
   if (urgent) tiles.sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
   const cells = tiles.reduce((s, t) => s + (t.wide ? 2 : 1), 0);
   if (cells % 2 === 1) tiles[tiles.length - 1].wide = true;
@@ -236,11 +249,11 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
         <div className="sec">Quick add</div>
         <div className="qscroll">{quick.map((c) => <button key={c.id} className="qchip" onClick={() => { setPreset({ kind: 'expense', category_id: c.id }); go('add'); }}><span>{ICONS[c.name] || '💳'}</span>{c.name}</button>)}</div>
       </>)}
-      <div className="sec">Your tools</div>
+      <div className="sec">Your tools <span className="mut" style={{ fontSize: 12, fontWeight: 500 }}>· tap an icon for quick actions</span></div>
       <div className="tiles">
         {tiles.map((t) => (
           <button key={t.k} className={'tile' + (t.warn ? ' warn' : '') + (t.wide ? ' wide' : '')} onClick={t.on}>
-            <div className="trow"><span className="ti2">{t.ic}</span>{t.ring !== undefined ? <Ring pct={t.ring} size={36} color="#18E0B0" /> : <span className="arrow">›</span>}</div>
+            <div className="trow"><span className="ti2" onClick={(e) => { e.stopPropagation(); setBurst(t.k); }}>{t.ic}<i className="ti2p" /></span>{t.ring !== undefined ? <Ring pct={t.ring} size={36} color="#18E0B0" /> : <span className="arrow">›</span>}</div>
             <div className="tt">{t.t}</div>
             <div className="tb">{t.big}</div>
             <div className="ts">{t.sub}</div>
@@ -253,6 +266,16 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
       <div style={{ height: 10 }} />
       {D.tx.length === 0 && <p className="empty">No transactions yet.<br />Tap a Quick add chip or the + button.</p>}
       {D.tx.slice(0, 5).map((t) => <TxRow key={t.id} t={t} m={m} />)}
+      {bt && (
+        <div className="burst" onClick={() => setBurst(null)}>
+          <div className="bcard" onClick={(e) => e.stopPropagation()}>
+            <div className="bico">{bt.ic}</div>
+            {(acts[bt.k] || []).map(([e, l, f], n) => <button key={l} className={'bchip bc' + n} style={{ animationDelay: 0.12 + n * 0.08 + 's' }} onClick={() => { setBurst(null); f(); }}><span>{e}</span><small>{l}</small></button>)}
+            <div className="bbody"><div className="lb">{bt.t}</div><div className="bbig">{bt.big}</div><div className="bsub">{bt.sub}</div>
+              {bt.ring !== undefined && <div className="bar" style={{ marginTop: 12 }}><i style={{ width: Math.min(100, bt.ring) + '%' }} /></div>}</div>
+            <button className="bopen" onClick={() => { setBurst(null); bt.on(); }}>Open {bt.t} ›</button>
+          </div>
+        </div>)}
     </>
   );
 }
@@ -335,7 +358,7 @@ function Clarity({ D, m }) {
 }
 
 const GICONS = ['🎯', '🏡', '✈️', '🚗', '💍', '🎓', '📱', '🏖️', '💰', '🎁'];
-function Goals({ D, uid, load, m, pop }) {
+function Goals({ D, uid, load, m, pop, preset, setPreset }) {
   const [f, setF] = useState({ name: '', target: '', share: false });
   const [sel, setSel] = useState(null);
   const [hist, setHist] = useState([]);
@@ -361,6 +384,7 @@ function Goals({ D, uid, load, m, pop }) {
     });
   }
   useEffect(() => { tilt(); }, [goals.length, sel]);
+  useEffect(() => { if (preset?.goal && goals.some((x) => x.id === preset.goal)) { const id = preset.goal; setPreset(null); setSel(id); loadHist(id); } }, [goals.length]); // eslint-disable-line
 
   async function loadHist(id) {
     const { data } = await supabase.from('goal_payments').select('*').eq('goal_id', id).order('paid_on', { ascending: false }).order('created_at', { ascending: false });
@@ -733,11 +757,12 @@ function tripBalances(members, exps, splits, pays, cps) {
   return { b, moves };
 }
 
-function Trips({ D, uid, m, go }) {
+function Trips({ D, uid, m, go, preset, setPreset }) {
   const [trips, setTrips] = useState([]); const [cur, setCur] = useState(null);
-  const [name, setName] = useState(''); const [err, setErr] = useState('');
+  const [name, setName] = useState(''); const [err, setErr] = useState(''); const [t0, setT0] = useState('bal');
   const loadT = useCallback(async () => { const { data } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); setTrips(data || []); }, []);
   useEffect(() => { loadT(); }, [loadT]);
+  useEffect(() => { if (preset?.trip && trips.length) { setT0(preset.tab || 'bal'); setCur(trips[0]); setPreset(null); } }, [trips]); // eslint-disable-line
   async function create(e) {
     e.preventDefault(); setErr('');
     const { data, error } = await supabase.from('trips').insert({ name }).select().single();
@@ -745,7 +770,7 @@ function Trips({ D, uid, m, go }) {
     await supabase.from('trip_members').insert({ trip_id: data.id, user_id: uid, name: (D.profile?.full_name || 'Me').split(' ')[0] });
     setName(''); await loadT(); setCur(data);
   }
-  if (cur) return <TripDetail trip={cur} uid={uid} m={m} back={() => { setCur(null); loadT(); }} />;
+  if (cur) return <TripDetail trip={cur} tab0={t0} uid={uid} m={m} back={() => { setCur(null); loadT(); }} />;
   return (
     <>
       <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Add your travel mates by name and split costs. For your own record.</p>
@@ -757,9 +782,9 @@ function Trips({ D, uid, m, go }) {
   );
 }
 
-function TripDetail({ trip, uid, m, back }) {
+function TripDetail({ trip, tab0, uid, m, back }) {
   const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]); const [cps, setCps] = useState([]); const [payFor, setPayFor] = useState(null);
-  const [tab, setTab] = useState('bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
+  const [tab, setTab] = useState(tab0 || 'bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
   const L = useCallback(async () => {
     const [a, b, c, d, e5] = await Promise.all([
       supabase.from('trip_members').select('*').eq('trip_id', trip.id).order('created_at'),
