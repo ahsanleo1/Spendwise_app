@@ -193,11 +193,19 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
   const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const skip = ['House expenses', 'Trips', 'Sent to people', 'Family (Amen)'];
+  const since = daysAgo(13);
+  const burn = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= since && !skip.includes(t.categories?.name)).reduce((s, t) => s + +t.amount, 0) / 14;
+  const runway = cash <= 0 ? 0 : burn > 0 ? cash / burn : null;
+  const spare = runway === null ? null : runway - toPay;
+  const st = runway === null ? { c: '#9C8FF0', t: 'No spending yet' } : spare >= 7 ? { c: '#5CF2C8', t: `Covers payday · ${Math.round(spare)} days spare` } : spare >= 0 ? { c: '#FFC266', t: `Tight · only ${Math.round(spare)} days spare` } : { c: '#FF7A80', t: `Short by ${Math.round(-spare)} days before payday` };
   const hero = [
+    { k: 'RUNWAY', v: runway === null ? 0 : Math.min(runway, 999), u: runway === null ? '—' : 'days', s: st.t },
     { k: 'SAFE TODAY', v: budget ? safe : cash / toPay, s: budget ? `${daysLeft()} days left this month` : `${toPay} days to ${nextPay ? 'payday' : 'month end'}` },
     { k: budget ? 'LEFT THIS MONTH' : 'CASH NOW', v: budget ? left : cash, s: budget ? `of ${m(budget)} budget` : `${D.accts.filter((a) => !a.is_liability).length} accounts` },
     { k: budget ? 'SPENT THIS MONTH' : 'NET WORTH', v: budget ? spent : net, s: budget ? `${Math.round(pct)}% of your budget` : owed ? `after ${m(owed)} card debt` : 'assets minus debts' },
   ][mode];
+  const ringShown = mode === 0 ? (runway === null ? 0 : Math.min(100, (runway / (toPay * 2)) * 100)) : ring;
   const shown = useCount(hero.v);
   const hr = new Date().getHours();
   const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
@@ -253,18 +261,18 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
     <>
       <div className="row"><div><span className="mut">{greet},</span><h1>{name} <span className="wave">👋</span></h1></div>
         <button className="back" style={{ margin: 0 }} onClick={() => setHide(!hide)}>{hide ? '🙈' : '👁️'}</button></div>
-      <div className="chipsrow"><span className="chip">{mood[0]} {mood[1]}</span>{streak > 0 && <span className="chip">🔥 {streak}-day streak</span>}<span className="chip" onClick={() => setMode((mode + 1) % 3)}>🌙 Tap the moon to switch</span></div>
+      <div className="chipsrow"><span className="chip">{mood[0]} {mood[1]}</span>{streak > 0 && <span className="chip">🔥 {streak}-day streak</span>}<span className="chip" onClick={() => setMode((mode + 1) % 4)}>🌙 Tap the moon to switch</span></div>
       <div className="cons">
         <div className="cstars">{[[8, 30, 1.5], [88, 14, 2], [30, 6, 1.2], [96, 52, 1.6], [4, 74, 1.8], [62, 96, 1.3], [20, 92, 1.6], [78, 88, 1.2]].map(([x, y, s], i) => <i key={i} style={{ left: x + '%', top: y + '%', width: s * 2, height: s * 2, animationDelay: i * 0.4 + 's' }} />)}</div>
         <svg className="clines" viewBox="0 0 100 400" preserveAspectRatio="none">
           {cstars.map((s, i) => <line key={i} x1="50" y1="200" x2={s.x} y2={s.y} vectorEffect="non-scaling-stroke" />)}
           <line x1={cstars[0].x} y1={cstars[0].y} x2={cstars[2].x} y2={cstars[2].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[1].x} y1={cstars[1].y} x2={cstars[3].x} y2={cstars[3].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[2].x} y1={cstars[2].y} x2={cstars[4].x} y2={cstars[4].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[3].x} y1={cstars[3].y} x2={cstars[5].x} y2={cstars[5].y} vectorEffect="non-scaling-stroke" />
         </svg>
-        <button className="moon" onClick={() => setMode((mode + 1) % 3)}>
-          <svg className="mring" viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" /><circle cx="100" cy="100" r="94" className="mp" strokeDasharray={`${(ring / 100) * 590} 700`} /></svg>
+        <button className="moon" style={{ '--mc': mode === 0 ? st.c : '#5CF2C8' }} onClick={() => setMode((mode + 1) % 4)}>
+          <svg className="mring" viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" /><circle cx="100" cy="100" r="94" className="mp" strokeDasharray={`${(ringShown / 100) * 590} 700`} /></svg>
           <span className="ml">{hero.k}</span>
-          <span className="mv" key={mode}>{m(shown)}</span>
-          <span className="ms">{hero.s}</span>
+          <span className="mv" key={mode}>{hero.u ? (runway === null ? '—' : Math.round(shown) + ' days') : m(shown)}</span>
+          <span className="ms" style={mode === 0 ? { color: 'var(--mcd)', opacity: 1, fontWeight: 700 } : null}>{hero.s}</span>
         </button>
         {cstars.map((s, i) => (
           <button key={s.k} className="cstar" style={{ left: s.x + '%', top: s.y / 4 + '%', '--c': s.c, animationDelay: -i * 0.9 + 's', animationDuration: 5 + (i % 3) + 's' }} onClick={() => setBurst(s.k)}>

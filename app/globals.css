@@ -181,10 +181,10 @@ button:active:not(.orb){transform:scale(.95)}
 .clines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .clines line{stroke:rgba(255,255,255,.3);stroke-width:1.2;stroke-dasharray:2 7;animation:cdash 3s linear infinite}
 @keyframes cdash{to{stroke-dashoffset:-18}}
-.moon{position:absolute;left:50%;top:50%;width:158px;height:158px;margin:-79px 0 0 -79px;border-radius:50%;border:0;color:#1a1060;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;background:radial-gradient(circle at 35% 28%,#fff,#e1dbff 42%,#9d94ee 100%);box-shadow:0 0 50px rgba(185,168,255,.85),0 0 110px rgba(24,224,176,.35);animation:float 6s ease-in-out infinite;-webkit-tap-highlight-color:transparent;font:inherit}
+.moon{position:absolute;left:50%;top:50%;width:158px;height:158px;margin:-79px 0 0 -79px;border-radius:50%;border:0;color:#1a1060;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;background:radial-gradient(circle at 35% 28%,#fff,#e1dbff 42%,#9d94ee 100%);box-shadow:0 0 50px color-mix(in srgb,var(--mc,#B9A8FF) 80%,transparent),0 0 110px color-mix(in srgb,var(--mc,#5CF2C8) 40%,transparent);transition:box-shadow .5s;animation:float 6s ease-in-out infinite;-webkit-tap-highlight-color:transparent;font:inherit}
 .moon:active{transform:scale(.96)}
 .mring{position:absolute;inset:-9px;width:calc(100% + 18px);height:calc(100% + 18px);transform:rotate(-90deg);pointer-events:none}
-.mring circle{fill:none;stroke:rgba(255,255,255,.18);stroke-width:3}.mring .mp{stroke:#5CF2C8;stroke-linecap:round;filter:drop-shadow(0 0 6px #5CF2C8)}
+.mring circle{fill:none;stroke:rgba(255,255,255,.18);stroke-width:3}.mring .mp{stroke:var(--mc,#5CF2C8);stroke-linecap:round;filter:drop-shadow(0 0 6px var(--mc,#5CF2C8));transition:stroke .5s}
 .ml{font-size:9.5px;font-weight:800;letter-spacing:1px;opacity:.65}
 .mv{font-size:21px;font-weight:300;letter-spacing:-.8px;margin:3px 0;white-space:nowrap;animation:swap .45s cubic-bezier(.34,1.56,.64,1) both}
 .ms{font-size:10px;opacity:.65;max-width:110px;line-height:1.2}
@@ -194,3 +194,6 @@ button:active:not(.orb){transform:scale(.95)}
 .cstar small{display:block;font-size:10.5px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cstar:active .cs-ic{transform:scale(.9)}
 @keyframes cfloat{0%,100%{transform:translate(0,0)}33%{transform:translate(4px,-8px)}66%{transform:translate(-4px,-3px)}}
+
+.moon{--mcd:color-mix(in srgb,var(--mc,#5CF2C8) 55%,#1a1060)}
+.moon:before{content:'';position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 100%,color-mix(in srgb,var(--mc,#5CF2C8) 45%,transparent),transparent 65%);pointer-events:none}
