@@ -539,9 +539,9 @@ function calcOwed(type, amount, sel) {
   if (type !== 'exact' && out.length) { const diff = r2(a - out.reduce((s, x) => s + x, 0)); out[out.length - 1] = r2(out[out.length - 1] + diff); }
   return out;
 }
-function tripBalances(members, exps, splits, pays) {
+function tripBalances(members, exps, splits, pays, cps) {
   const b = {}; members.forEach((x) => { b[x.id] = { paid: 0, owed: 0, net: 0 }; });
-  exps.forEach((e) => { if (b[e.paid_by]) b[e.paid_by].paid += +e.amount; });
+  cps.forEach((c) => { if (b[c.member_id]) b[c.member_id].paid += +c.amount; });
   splits.forEach((s) => { if (b[s.member_id]) b[s.member_id].owed += +s.owed; });
   members.forEach((x) => { b[x.id].net = b[x.id].paid - b[x.id].owed; });
   pays.forEach((p) => { if (b[p.from_member]) b[p.from_member].net += +p.amount; if (b[p.to_member]) b[p.to_member].net -= +p.amount; });
@@ -578,30 +578,37 @@ function Trips({ D, uid, m, go }) {
 }
 
 function TripDetail({ trip, uid, m, back }) {
-  const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]);
+  const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]); const [cps, setCps] = useState([]); const [payFor, setPayFor] = useState(null);
   const [tab, setTab] = useState('bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
   const L = useCallback(async () => {
-    const [a, b, c, d] = await Promise.all([
+    const [a, b, c, d, e5] = await Promise.all([
       supabase.from('trip_members').select('*').eq('trip_id', trip.id).order('created_at'),
       supabase.from('trip_expenses').select('*').eq('trip_id', trip.id).order('spent_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('trip_splits').select('*').eq('trip_id', trip.id),
       supabase.from('trip_payments').select('*').eq('trip_id', trip.id),
+      supabase.from('trip_expense_payments').select('*').eq('trip_id', trip.id).order('created_at'),
     ]);
-    setMem(a.data || []); setExps(b.data || []); setSpl(c.data || []); setPays(d.data || []);
+    setMem(a.data || []); setExps(b.data || []); setSpl(c.data || []); setPays(d.data || []); setCps(e5.data || []);
   }, [trip.id]);
   useEffect(() => { L(); }, [L]);
   const nameOf = (id) => mem.find((x) => x.id === id)?.name || '?';
-  const { b, moves } = tripBalances(mem, exps, spl, pays);
+  const { b, moves } = tripBalances(mem, exps, spl, pays, cps);
   const total = exps.reduce((s, e) => s + +e.amount, 0);
+  const paidTotal = cps.reduce((s, c) => s + +c.amount, 0);
+  const pending = Math.max(r2(total - paidTotal), 0);
+  const paidOf = (id) => cps.filter((c) => c.expense_id === id).reduce((s, c) => s + +c.amount, 0);
   async function addMem(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('trip_members').insert({ trip_id: trip.id, name: nm.trim() }); setNm(''); L(); }
   async function delMem(x) { if (!confirm('Remove ' + x.name + '? Their expenses and shares will be deleted.')) return; await supabase.from('trip_members').delete().eq('id', x.id); L(); }
   async function delExp(x) { if (!confirm('Delete "' + x.title + '"?')) return; await supabase.from('trip_expenses').delete().eq('id', x.id); L(); }
+  async function addPay(e, who, amt) { await supabase.from('trip_expense_payments').insert({ trip_id: trip.id, expense_id: e.id, member_id: who, amount: +amt }); setPayFor(null); L(); }
+  async function delCp(c) { await supabase.from('trip_expense_payments').delete().eq('id', c.id); L(); }
+  async function renMem(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('trip_members').update({ name: v.trim() }).eq('id', x.id); L(); }
   async function settle(mv) { await supabase.from('trip_payments').insert({ trip_id: trip.id, from_member: mv.from, to_member: mv.to, amount: mv.amount }); L(); }
   return (
     <>
       <button className="back" onClick={back}>‹</button>
       <div className="row"><h1>{trip.name}</h1><span className="pill">{mem.length} people</span></div>
-      <div className="stack"><div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total trip spend</div><div className="big">{m(total)}</div><div style={{ opacity: .85, fontSize: 13 }}>{exps.length} expenses · about {m(mem.length ? total / mem.length : 0)} each</div></div></div>
+      <div className="stack"><div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total trip spend</div><div className="big">{m(total)}</div><div className="row" style={{ fontSize: 13, opacity: .9 }}><span>Paid {m(paidTotal)}</span><span>{pending > 0 ? 'Still to pay ' + m(pending) : 'All paid ✓'}</span></div><div style={{ opacity: .75, fontSize: 12, marginTop: 4 }}>{exps.length} expenses · about {m(mem.length ? total / mem.length : 0)} each</div></div></div>
       <div className="seg">{[['bal', 'Who owes'], ['exp', 'Expenses'], ['mem', 'People']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
       {tab === 'bal' && (<>
@@ -610,7 +617,8 @@ function TripDetail({ trip, uid, m, back }) {
             <div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">Paid {m(b[x.id]?.paid || 0)} · Share {m(b[x.id]?.owed || 0)}</div></div>
             <b className={n > 0.5 ? 'pos' : n < -0.5 ? 'neg' : ''}>{n > 0.5 ? 'gets ' + m(n) : n < -0.5 ? 'owes ' + m(-n) : 'settled'}</b></div>); })}
         <h2>How to settle up</h2>
-        {moves.length === 0 && <p className="empty">Everyone is settled. 🎉</p>}
+        {moves.length === 0 && pending <= 0.5 && <p className="empty">Everyone is settled. 🎉</p>}
+        {pending > 0.5 && <div className="card"><b>{m(pending)} still to pay</b><div className="mut" style={{ marginTop: 4 }}>Part payments are recorded. Add the remaining payments in Expenses, then settle between people here.</div></div>}
         {moves.map((mv, i) => <div key={i} className="card"><div className="row"><span><b>{nameOf(mv.from)}</b> pays <b>{nameOf(mv.to)}</b></span><b>{m(mv.amount)}</b></div><button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => settle(mv)}>Mark as paid</button></div>)}
         {pays.length > 0 && <><h2>Payments made</h2>{pays.map((p) => <div key={p.id} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}>{nameOf(p.from_member)} → {nameOf(p.to_member)}<div className="mut">{p.paid_on}</div></div><b>{m(p.amount)}</b></div>)}</>}
       </>)}
@@ -620,11 +628,19 @@ function TripDetail({ trip, uid, m, back }) {
         {adding && <ExpenseForm trip={trip} uid={uid} mem={mem} done={() => { setAdding(false); L(); }} cancel={() => setAdding(false)} />}
         <h2>All expenses</h2>
         {exps.length === 0 && <p className="empty">No expenses yet.</p>}
-        {exps.map((e) => <div key={e.id} className="tx"><div className="dot">🧾</div><div style={{ flex: 1 }}><b>{e.title}</b><div className="mut">{nameOf(e.paid_by)} paid · {e.split_type} · {e.spent_on}</div></div><div style={{ textAlign: 'right' }}><b>{m(e.amount)}</b><div><button className="back" style={{ width: 26, height: 26, margin: '4px 0 0', fontSize: 12 }} onClick={() => delExp(e)}>✕</button></div></div></div>)}
+        {exps.map((e) => { const pd = paidOf(e.id); const rem = Math.max(r2(+e.amount - pd), 0); const mine = cps.filter((c) => c.expense_id === e.id); return (
+          <div key={e.id} className="card">
+            <div className="row"><div><b>{e.title}</b><div className="mut">{e.split_type} split · {e.spent_on}</div></div><div style={{ textAlign: 'right' }}><b>{m(e.amount)}</b><div className="mut">total</div></div></div>
+            <div className="bar" style={{ margin: '12px 0 8px' }}><i style={{ width: Math.min(100, (pd / +e.amount) * 100) + '%' }} /></div>
+            <div className="row"><span className="pos">Paid {m(pd)}</span><span className={rem > 0 ? 'neg' : 'pos'}>{rem > 0 ? 'Remaining ' + m(rem) : 'Fully paid ✓'}</span></div>
+            {mine.map((c) => <div key={c.id} className="row mut" style={{ marginTop: 6 }}><span>{nameOf(c.member_id)} paid {m(c.amount)} · {c.paid_on}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delCp(c)}>✕</button></div>)}
+            {payFor === e.id ? <AddPay mem={mem} rem={rem} def={e.paid_by} onSave={(w, amt) => addPay(e, w, amt)} onCancel={() => setPayFor(null)} /> : (
+              <div className="row" style={{ marginTop: 10 }}>{rem > 0 ? <button className="btn sm ghost" onClick={() => setPayFor(e.id)}>+ Add payment</button> : <span />}<button className="btn sm ghost" onClick={() => delExp(e)}>Delete</button></div>)}
+          </div>); })}
       </>)}
 
       {tab === 'mem' && (<>
-        {mem.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.user_id === uid ? 'You' : 'Trip mate'}</div></div>{x.user_id !== uid && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delMem(x)}>✕</button>}</div>)}
+        {mem.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.user_id === uid ? 'You' : 'Trip mate'}</div></div><button className="back" style={{ width: 28, height: 28, margin: '0 6px 0 0', fontSize: 12 }} onClick={() => renMem(x)}>✎</button>{x.user_id !== uid && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delMem(x)}>✕</button>}</div>)}
         <h2>Add a trip mate</h2>
         <form onSubmit={addMem}><input placeholder="Name, e.g. Bilal" value={nm} onChange={(e) => setNm(e.target.value)} /><button className="btn">Add person</button></form>
       </>)}
@@ -635,7 +651,7 @@ function TripDetail({ trip, uid, m, back }) {
 function ExpenseForm({ trip, uid, mem, done, cancel }) {
   const me = mem.find((x) => x.user_id === uid);
   const [f, setF] = useState({ title: '', amount: '', paid_by: me?.id || mem[0]?.id || '', spent_on: ymd(new Date()) });
-  const [type, setType] = useState('equal');
+  const [type, setType] = useState('equal'); const [pm, setPm] = useState('full'); const [part, setPart] = useState('');
   const [sel, setSel] = useState(() => Object.fromEntries(mem.map((x) => [x.id, { on: true, v: '' }])));
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const picked = mem.filter((x) => sel[x.id]?.on);
@@ -650,19 +666,25 @@ function ExpenseForm({ trip, uid, mem, done, cancel }) {
     if (type === 'percent' && Math.abs(rows.reduce((s, x) => s + (+x.v || 0), 0) - 100) > 0.01) return setErr('Percentages must add up to 100.');
     if (type === 'exact' && Math.abs(owed.reduce((s, x) => s + x, 0) - a) > 0.5) return setErr('Amounts must add up to ' + a + '.');
     if (type === 'shares' && !rows.some((x) => +x.v > 0)) return setErr('Enter at least one share.');
+    if (pm === 'part' && !(+part > 0 && +part <= a)) return setErr('Paid amount must be more than 0 and not more than the total.');
     setBusy(true);
     const { data, error } = await supabase.from('trip_expenses').insert({ trip_id: trip.id, paid_by: f.paid_by, title: f.title, amount: a, split_type: type, spent_on: f.spent_on }).select().single();
     if (error) { setBusy(false); return setErr(error.message); }
     const { error: e2 } = await supabase.from('trip_splits').insert(picked.map((x, i) => ({ trip_id: trip.id, expense_id: data.id, member_id: x.id, share: type === 'equal' ? null : +rows[i].v || 0, owed: owed[i] })));
-    setBusy(false); if (e2) return setErr(e2.message); done();
+    const paidNow = pm === 'full' ? a : pm === 'part' ? +part : 0;
+    let e3 = null; if (paidNow > 0) e3 = (await supabase.from('trip_expense_payments').insert({ trip_id: trip.id, expense_id: data.id, member_id: f.paid_by, amount: paidNow, paid_on: f.spent_on })).error;
+    setBusy(false); if (e2 || e3) return setErr((e2 || e3).message); done();
   }
   return (
     <form onSubmit={save} className="card">
       <b>New expense</b>
       <input style={{ marginTop: 10 }} placeholder="What was it? e.g. Hotel" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required />
       <input type="number" inputMode="decimal" min="1" step="any" placeholder="Total amount (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ fontSize: 24, fontWeight: 700 }} />
-      <div className="mut" style={{ marginBottom: 4 }}>Paid by</div>
-      <select value={f.paid_by} onChange={(e) => setF({ ...f, paid_by: e.target.value })}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+      <div className="mut" style={{ marginBottom: 6 }}>Payment status</div>
+      <div className="seg">{[['full', 'Fully paid'], ['part', 'Part paid'], ['none', 'Not paid yet']].map(([k, l]) => <button type="button" key={k} className={pm === k ? 'on' : ''} onClick={() => setPm(k)}>{l}</button>)}</div>
+      {pm === 'part' && <input type="number" inputMode="decimal" min="1" step="any" placeholder="Amount paid so far (PKR)" value={part} onChange={(e) => setPart(e.target.value)} />}
+      {pm !== 'none' && <div className="mut" style={{ marginBottom: 4 }}>Paid by</div>}
+      {pm !== 'none' && <select value={f.paid_by} onChange={(e) => setF({ ...f, paid_by: e.target.value })}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
       <input type="date" value={f.spent_on} onChange={(e) => setF({ ...f, spent_on: e.target.value })} />
       <div className="mut" style={{ marginBottom: 6 }}>Split between</div>
       <div className="seg">{[['equal', 'Equal'], ['shares', 'Shares'], ['percent', '%'], ['exact', 'Amount']].map(([k, l]) => <button type="button" key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{l}</button>)}</div>
@@ -677,5 +699,17 @@ function ExpenseForm({ trip, uid, mem, done, cancel }) {
       <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button>
       <button type="button" className="btn ghost" onClick={cancel}>Cancel</button>
     </form>
+  );
+}
+
+function AddPay({ mem, rem, def, onSave, onCancel }) {
+  const [who, setWho] = useState(def || mem[0]?.id); const [amt, setAmt] = useState(String(rem));
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="mut" style={{ marginBottom: 4 }}>Who paid</div>
+      <select value={who} onChange={(e) => setWho(e.target.value)}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+      <input type="number" inputMode="decimal" min="1" max={rem} step="any" placeholder="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
+      <div className="row"><button type="button" className="btn sm" onClick={() => { if (+amt > 0 && +amt <= rem + 0.01) onSave(who, amt); }}>Save payment</button><button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button></div>
+    </div>
   );
 }
