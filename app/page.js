@@ -212,7 +212,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const toPay = nextPay ? Math.max(1, Math.round((nextPay - t0) / 864e5)) : daysLeft();
   const ring = budget ? pct : Math.max(0, Math.min(100, ((30 - toPay) / 30) * 100));
   const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
-  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + goalAsset(D) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const skip = ['House expenses', 'Trips', 'Sent to people', 'Family (Amen)'];
   const since = daysAgo(13);
@@ -674,10 +674,10 @@ function Goals({ D, uid, load, m, pop, preset, setPreset }) {
     await supabase.from('goals').update({ saved: Math.max(0, +g.saved - +p.amount) }).eq('id', g.id);
     await load(); await loadHist(g.id);
   }
-  function startEdit() { setEf({ name: g.name, target: g.target, due_on: g.due_on || '', icon: g.icon || '🎯' }); setEdit(true); }
+  function startEdit() { setEf({ name: g.name, target: g.target, due_on: g.due_on || '', icon: g.icon || '🎯', nw: g.in_networth !== false }); setEdit(true); }
   async function saveEdit(e) {
     e.preventDefault();
-    await supabase.from('goals').update({ name: ef.name, target: +ef.target, due_on: ef.due_on || null, icon: ef.icon }).eq('id', g.id);
+    await supabase.from('goals').update({ name: ef.name, target: +ef.target, due_on: ef.due_on || null, icon: ef.icon, in_networth: ef.nw }).eq('id', g.id);
     setEdit(false); await load(); pop(ef.icon, 'Goal updated', ef.name);
   }
   async function delGoal() {
@@ -740,6 +740,7 @@ function Goals({ D, uid, load, m, pop, preset, setPreset }) {
               <input type="number" min="1" placeholder="Target (PKR)" value={ef.target} onChange={(e) => setEf({ ...ef, target: e.target.value })} required />
               <label className="mut">Target date (optional)</label>
               <input type="date" value={ef.due_on} onChange={(e) => setEf({ ...ef, due_on: e.target.value })} />
+              <label className="row" style={{ justifyContent: 'flex-start', gap: 10, margin: '6px 0 10px' }}><input type="checkbox" style={{ width: 20, margin: 0 }} checked={!!ef.nw} onChange={(e) => setEf({ ...ef, nw: e.target.checked })} /><span>Count this goal's savings in Net Worth<br /><span className="mut">Turn off if the money is already inside one of your accounts.</span></span></label>
               <div style={{ display: 'flex', gap: 8 }}><button className="btn">Save</button><button type="button" className="btn ghost" onClick={() => setEdit(false)}>Cancel</button></div>
             </form>)}
         </div>)}
@@ -776,7 +777,7 @@ function More({ go, D, m }) {
   const lim = D.budgets.reduce((s, b) => s + +b.monthly_limit, 0);
   const used = D.budgets.reduce((s, b) => s + D.tx.filter((t) => t.kind === 'expense' && t.category_id === b.category_id).reduce((x, t) => x + +t.amount, 0), 0);
   const pct = lim ? Math.min(1, used / lim) : 0;
-  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + goalAsset(D);
   const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const nw = assets - owed;
   const R = 26, C = 2 * Math.PI * R;
@@ -896,7 +897,8 @@ function Budgets({ D, uid, load, m, go }) {
 
 function NetWorth({ D, uid, load, m, go }) {
   const [f, setF] = useState({ name: '', kind: 'bank', balance: '', is_liability: false });
-  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const gsav = goalAsset(D);
+  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + gsav;
   const liab = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const net = assets - liab;
   useEffect(() => {
@@ -912,6 +914,7 @@ function NetWorth({ D, uid, load, m, go }) {
   const line = series.map((x, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x.v).toFixed(1)).join(' ');
   const change = series.length > 1 ? net - series[0].v : 0;
   const byKind = {}; D.accts.filter((a) => !a.is_liability).forEach((a) => { byKind[a.kind] = (byKind[a.kind] || 0) + +a.balance; });
+  if (gsav) byKind['goal savings'] = gsav;
   const kinds = Object.entries(byKind).sort((a, b) => b[1] - a[1]);
   async function add(e) { e.preventDefault(); await supabase.from('accounts').insert({ user_id: uid, name: f.name, kind: f.kind, balance: +f.balance, is_liability: f.is_liability }); setF({ name: '', kind: 'bank', balance: '', is_liability: false }); load(); }
   async function edit(a) { const v = prompt(`New balance for ${a.name}`, a.balance); if (v === null || isNaN(+v)) return; await supabase.from('accounts').update({ balance: +v }).eq('id', a.id); load(); }
@@ -1060,6 +1063,8 @@ function tripBalances(members, exps, splits, pays, cps) {
   while (i < de.length && j < cr.length) { const t = r2(Math.min(de[i].n, cr[j].n)); moves.push({ from: de[i].id, to: cr[j].id, amount: t }); de[i].n = r2(de[i].n - t); cr[j].n = r2(cr[j].n - t); if (de[i].n <= 0.5) i++; if (cr[j].n <= 0.5) j++; }
   return { b, moves };
 }
+
+const goalAsset = (D) => D.goals.filter((g) => g.in_networth !== false && (!g.user_id || g.user_id === D.profile?.id)).reduce((t, g) => t + +g.saved, 0);
 
 function padelCalc(pk, pl, ss, sp, py, ex = []) {
   const rate = +pk.total_amount / +pk.total_hours;
