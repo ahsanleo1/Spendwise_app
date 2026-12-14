@@ -123,6 +123,7 @@ function Main({ session }) {
   else if (sub === 'zakat') body = <Zakat {...ctx} />;
   else if (sub === 'lending') body = <Lending {...ctx} />;
   else if (sub === 'family') body = <Family {...ctx} />;
+  else if (sub === 'trips') body = <Trips {...ctx} />;
   else if (sub === 'privacy') body = <Privacy {...ctx} />;
   else body = <More {...ctx} />;
 
@@ -287,7 +288,7 @@ function Goals({ D, uid, load, m, pop }) {
 }
 
 function More({ go, D }) {
-  const items = [['forecast', '📈', 'Cash-Flow Forecast', 'Where your balance is heading'], ['bills', '🔔', 'Bill Radar', 'Upcoming bills and income'], ['budgets', '🎛️', 'Smart Budgets', 'Monthly limits per category'], ['networth', '💎', 'Net Worth', 'Assets minus liabilities'], ['family', '👨‍👩‍👧', 'Family Mode', 'Combine accounts with your partner'], ['zakat', '🌙', 'Zakat & Sadaqah', 'Estimate and track giving'], ['lending', '🤝', 'Lending Ledger', 'Money lent and borrowed'], ['privacy', '🔒', 'Privacy Mode', 'Hide balances']];
+  const items = [['forecast', '📈', 'Cash-Flow Forecast', 'Where your balance is heading'], ['bills', '🔔', 'Bill Radar', 'Upcoming bills and income'], ['budgets', '🎛️', 'Smart Budgets', 'Monthly limits per category'], ['networth', '💎', 'Net Worth', 'Assets minus liabilities'], ['family', '👨‍👩‍👧', 'Family Mode', 'Combine accounts with your partner'], ['zakat', '🌙', 'Zakat & Sadaqah', 'Estimate and track giving'], ['trips', '✈️', 'Trip Split', 'Share trip costs with friends'], ['lending', '🤝', 'Lending Ledger', 'Money lent and borrowed'], ['privacy', '🔒', 'Privacy Mode', 'Hide balances']];
   return (
     <>
       <h1>More</h1><p className="mut" style={{ margin: '4px 0 16px' }}>{D.profile?.full_name}</p>
@@ -523,5 +524,167 @@ function Privacy({ D, uid, load, go, hide, setHide }) {
       <Back go={go} /><h1>Privacy Mode</h1>
       <div className="card row"><div><b>Hide balances</b><div className="mut">Mask amounts across the app</div></div><button className={'btn sm ' + (hide ? '' : 'ghost')} onClick={t}>{hide ? 'On' : 'Off'}</button></div>
     </>
+  );
+}
+
+/* ===================== Trip Split (Splitwise-style) ===================== */
+const r2 = (n) => Math.round(n * 100) / 100;
+function calcOwed(type, amount, sel) {
+  const a = +amount; let raw;
+  if (type === 'equal') raw = sel.map(() => a / sel.length);
+  else if (type === 'shares') { const t = sel.reduce((s, x) => s + (+x.v || 0), 0); raw = sel.map((x) => (t ? (a * (+x.v || 0)) / t : 0)); }
+  else if (type === 'percent') raw = sel.map((x) => (a * (+x.v || 0)) / 100);
+  else raw = sel.map((x) => +x.v || 0);
+  const out = raw.map(r2);
+  if (type !== 'exact' && out.length) { const diff = r2(a - out.reduce((s, x) => s + x, 0)); out[out.length - 1] = r2(out[out.length - 1] + diff); }
+  return out;
+}
+function tripBalances(members, exps, splits, pays) {
+  const b = {}; members.forEach((x) => { b[x.id] = { paid: 0, owed: 0, net: 0 }; });
+  exps.forEach((e) => { if (b[e.paid_by]) b[e.paid_by].paid += +e.amount; });
+  splits.forEach((s) => { if (b[s.member_id]) b[s.member_id].owed += +s.owed; });
+  members.forEach((x) => { b[x.id].net = b[x.id].paid - b[x.id].owed; });
+  pays.forEach((p) => { if (b[p.from_member]) b[p.from_member].net += +p.amount; if (b[p.to_member]) b[p.to_member].net -= +p.amount; });
+  const cr = [], de = [];
+  members.forEach((x) => { const n = r2(b[x.id].net); if (n > 0.5) cr.push({ id: x.id, n }); else if (n < -0.5) de.push({ id: x.id, n: -n }); });
+  cr.sort((a, c) => c.n - a.n); de.sort((a, c) => c.n - a.n);
+  const moves = []; let i = 0, j = 0;
+  while (i < de.length && j < cr.length) { const t = r2(Math.min(de[i].n, cr[j].n)); moves.push({ from: de[i].id, to: cr[j].id, amount: t }); de[i].n = r2(de[i].n - t); cr[j].n = r2(cr[j].n - t); if (de[i].n <= 0.5) i++; if (cr[j].n <= 0.5) j++; }
+  return { b, moves };
+}
+
+function Trips({ D, uid, m, go }) {
+  const [trips, setTrips] = useState([]); const [cur, setCur] = useState(null);
+  const [name, setName] = useState(''); const [code, setCode] = useState(''); const [err, setErr] = useState('');
+  const loadT = useCallback(async () => { const { data } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); setTrips(data || []); }, []);
+  useEffect(() => { loadT(); }, [loadT]);
+  async function create(e) {
+    e.preventDefault(); setErr('');
+    const { data, error } = await supabase.from('trips').insert({ name }).select().single();
+    if (error) return setErr(error.message);
+    await supabase.from('trip_members').insert({ trip_id: data.id, user_id: uid, name: (D.profile?.full_name || 'Me').split(' ')[0] });
+    setName(''); await loadT(); setCur(data);
+  }
+  async function join(e) {
+    e.preventDefault(); setErr('');
+    const { data, error } = await supabase.rpc('join_trip', { code });
+    if (error) return setErr(error.message);
+    setCode(''); await loadT(); const t = (await supabase.from('trips').select('*').eq('id', data).single()).data; if (t) setCur(t);
+  }
+  if (cur) return <TripDetail trip={cur} uid={uid} m={m} back={() => { setCur(null); loadT(); }} />;
+  return (
+    <>
+      <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Share trip costs with friends. See who owes whom.</p>
+      {trips.length === 0 && <p className="empty">No trips yet. Create one below.</p>}
+      {trips.map((t) => <button key={t.id} className="menu" onClick={() => setCur(t)}><span className="dot">✈️</span><span style={{ flex: 1 }}><b>{t.name}</b><br /><span className="mut">Code {t.join_code}</span></span>›</button>)}
+      <h2>Create a trip</h2>
+      <form onSubmit={create}><input placeholder="Trip name, e.g. Hunza 2027" value={name} onChange={(e) => setName(e.target.value)} required />{err && <div className="err">{err}</div>}<button className="btn">Create trip</button></form>
+      <h2>Join with a code</h2>
+      <form onSubmit={join}><input placeholder="6-letter trip code" value={code} onChange={(e) => setCode(e.target.value)} required /><button className="btn ghost">Join trip</button></form>
+    </>
+  );
+}
+
+function TripDetail({ trip, uid, m, back }) {
+  const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]);
+  const [tab, setTab] = useState('bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
+  const L = useCallback(async () => {
+    const [a, b, c, d] = await Promise.all([
+      supabase.from('trip_members').select('*').eq('trip_id', trip.id).order('created_at'),
+      supabase.from('trip_expenses').select('*').eq('trip_id', trip.id).order('spent_on', { ascending: false }).order('created_at', { ascending: false }),
+      supabase.from('trip_splits').select('*').eq('trip_id', trip.id),
+      supabase.from('trip_payments').select('*').eq('trip_id', trip.id),
+    ]);
+    setMem(a.data || []); setExps(b.data || []); setSpl(c.data || []); setPays(d.data || []);
+  }, [trip.id]);
+  useEffect(() => { L(); }, [L]);
+  const nameOf = (id) => mem.find((x) => x.id === id)?.name || '?';
+  const { b, moves } = tripBalances(mem, exps, spl, pays);
+  const total = exps.reduce((s, e) => s + +e.amount, 0);
+  async function addMem(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('trip_members').insert({ trip_id: trip.id, name: nm.trim() }); setNm(''); L(); }
+  async function delMem(x) { if (!confirm('Remove ' + x.name + '? Their expenses and shares will be deleted.')) return; await supabase.from('trip_members').delete().eq('id', x.id); L(); }
+  async function delExp(x) { if (!confirm('Delete "' + x.title + '"?')) return; await supabase.from('trip_expenses').delete().eq('id', x.id); L(); }
+  async function settle(mv) { await supabase.from('trip_payments').insert({ trip_id: trip.id, from_member: mv.from, to_member: mv.to, amount: mv.amount }); L(); }
+  return (
+    <>
+      <button className="back" onClick={back}>‹</button>
+      <div className="row"><h1>{trip.name}</h1><span className="pill">{mem.length} people</span></div>
+      <div className="stack"><div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total trip spend</div><div className="big">{m(total)}</div><div style={{ opacity: .85, fontSize: 13 }}>{exps.length} expenses · about {m(mem.length ? total / mem.length : 0)} each</div></div></div>
+      <div className="seg">{[['bal', 'Who owes'], ['exp', 'Expenses'], ['mem', 'People']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+
+      {tab === 'bal' && (<>
+        {mem.map((x) => { const n = r2(b[x.id]?.net || 0); return (
+          <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div>
+            <div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">Paid {m(b[x.id]?.paid || 0)} · Share {m(b[x.id]?.owed || 0)}</div></div>
+            <b className={n > 0.5 ? 'pos' : n < -0.5 ? 'neg' : ''}>{n > 0.5 ? 'gets ' + m(n) : n < -0.5 ? 'owes ' + m(-n) : 'settled'}</b></div>); })}
+        <h2>How to settle up</h2>
+        {moves.length === 0 && <p className="empty">Everyone is settled. 🎉</p>}
+        {moves.map((mv, i) => <div key={i} className="card"><div className="row"><span><b>{nameOf(mv.from)}</b> pays <b>{nameOf(mv.to)}</b></span><b>{m(mv.amount)}</b></div><button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => settle(mv)}>Mark as paid</button></div>)}
+        {pays.length > 0 && <><h2>Payments made</h2>{pays.map((p) => <div key={p.id} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}>{nameOf(p.from_member)} → {nameOf(p.to_member)}<div className="mut">{p.paid_on}</div></div><b>{m(p.amount)}</b></div>)}</>}
+      </>)}
+
+      {tab === 'exp' && (<>
+        {!adding && <button className="btn" onClick={() => setAdding(true)}>+ Add expense</button>}
+        {adding && <ExpenseForm trip={trip} uid={uid} mem={mem} done={() => { setAdding(false); L(); }} cancel={() => setAdding(false)} />}
+        <h2>All expenses</h2>
+        {exps.length === 0 && <p className="empty">No expenses yet.</p>}
+        {exps.map((e) => <div key={e.id} className="tx"><div className="dot">🧾</div><div style={{ flex: 1 }}><b>{e.title}</b><div className="mut">{nameOf(e.paid_by)} paid · {e.split_type} · {e.spent_on}</div></div><div style={{ textAlign: 'right' }}><b>{m(e.amount)}</b><div><button className="back" style={{ width: 26, height: 26, margin: '4px 0 0', fontSize: 12 }} onClick={() => delExp(e)}>✕</button></div></div></div>)}
+      </>)}
+
+      {tab === 'mem' && (<>
+        {mem.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.user_id ? 'Has the app' : 'Added by name'}</div></div>{x.user_id !== uid && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delMem(x)}>✕</button>}</div>)}
+        <h2>Add a person</h2>
+        <form onSubmit={addMem}><input placeholder="Name, e.g. Bilal" value={nm} onChange={(e) => setNm(e.target.value)} /><button className="btn">Add person</button></form>
+        <div className="card" style={{ marginTop: 14 }}><div className="mut">Friends with the app can join with this code</div><div className="row" style={{ marginTop: 6 }}><b style={{ fontSize: 24, letterSpacing: 3 }}>{trip.join_code}</b><button className="btn sm ghost" onClick={() => navigator.clipboard?.writeText(trip.join_code)}>Copy</button></div></div>
+      </>)}
+    </>
+  );
+}
+
+function ExpenseForm({ trip, uid, mem, done, cancel }) {
+  const me = mem.find((x) => x.user_id === uid);
+  const [f, setF] = useState({ title: '', amount: '', paid_by: me?.id || mem[0]?.id || '', spent_on: ymd(new Date()) });
+  const [type, setType] = useState('equal');
+  const [sel, setSel] = useState(() => Object.fromEntries(mem.map((x) => [x.id, { on: true, v: '' }])));
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const picked = mem.filter((x) => sel[x.id]?.on);
+  const rows = picked.map((x) => ({ id: x.id, v: sel[x.id].v }));
+  const owed = f.amount && picked.length ? calcOwed(type, f.amount, rows) : [];
+  const setV = (id, v) => setSel({ ...sel, [id]: { ...sel[id], v } });
+  const hint = { equal: '', shares: 'Enter shares, e.g. 2 for an adult, 1 for a child', percent: 'Percentages must add up to 100', exact: 'Amounts must add up to the total' }[type];
+  async function save(e) {
+    e.preventDefault(); setErr('');
+    const a = +f.amount;
+    if (!picked.length) return setErr('Pick at least one person to split with.');
+    if (type === 'percent' && Math.abs(rows.reduce((s, x) => s + (+x.v || 0), 0) - 100) > 0.01) return setErr('Percentages must add up to 100.');
+    if (type === 'exact' && Math.abs(owed.reduce((s, x) => s + x, 0) - a) > 0.5) return setErr('Amounts must add up to ' + a + '.');
+    if (type === 'shares' && !rows.some((x) => +x.v > 0)) return setErr('Enter at least one share.');
+    setBusy(true);
+    const { data, error } = await supabase.from('trip_expenses').insert({ trip_id: trip.id, paid_by: f.paid_by, title: f.title, amount: a, split_type: type, spent_on: f.spent_on }).select().single();
+    if (error) { setBusy(false); return setErr(error.message); }
+    const { error: e2 } = await supabase.from('trip_splits').insert(picked.map((x, i) => ({ trip_id: trip.id, expense_id: data.id, member_id: x.id, share: type === 'equal' ? null : +rows[i].v || 0, owed: owed[i] })));
+    setBusy(false); if (e2) return setErr(e2.message); done();
+  }
+  return (
+    <form onSubmit={save} className="card">
+      <b>New expense</b>
+      <input style={{ marginTop: 10 }} placeholder="What was it? e.g. Hotel" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} required />
+      <input type="number" inputMode="decimal" min="1" step="any" placeholder="Total amount (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ fontSize: 24, fontWeight: 700 }} />
+      <div className="mut" style={{ marginBottom: 4 }}>Paid by</div>
+      <select value={f.paid_by} onChange={(e) => setF({ ...f, paid_by: e.target.value })}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+      <input type="date" value={f.spent_on} onChange={(e) => setF({ ...f, spent_on: e.target.value })} />
+      <div className="mut" style={{ marginBottom: 6 }}>Split between</div>
+      <div className="seg">{[['equal', 'Equal'], ['shares', 'Shares'], ['percent', '%'], ['exact', 'Amount']].map(([k, l]) => <button type="button" key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{l}</button>)}</div>
+      {hint && <p className="mut" style={{ marginBottom: 8 }}>{hint}</p>}
+      {mem.map((x) => { const on = sel[x.id]?.on; const i = picked.findIndex((p) => p.id === x.id); return (
+        <div key={x.id} className="row" style={{ marginBottom: 8 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1 }}><input type="checkbox" style={{ width: 20, margin: 0 }} checked={!!on} onChange={(e) => setSel({ ...sel, [x.id]: { ...sel[x.id], on: e.target.checked } })} />{x.name}</label>
+          {on && type !== 'equal' && <input style={{ width: 90, margin: 0, padding: 10 }} type="number" inputMode="decimal" step="any" placeholder={type === 'shares' ? 'shares' : type === 'percent' ? '%' : 'PKR'} value={sel[x.id].v} onChange={(e) => setV(x.id, e.target.value)} />}
+          {on && owed[i] !== undefined && <b style={{ minWidth: 84, textAlign: 'right' }}>{fmt(owed[i])}</b>}
+        </div>); })}
+      {err && <div className="err">{err}</div>}
+      <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save expense'}</button>
+      <button type="button" className="btn ghost" onClick={cancel}>Cancel</button>
+    </form>
   );
 }
