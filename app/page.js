@@ -356,12 +356,63 @@ function TxRow({ t, m }) {
   );
 }
 
+const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function parseReceipt(text) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const num = (x) => parseFloat(x.replace(/,/g, ''));
+  let best = null, any = null;
+  lines.forEach((l) => {
+    const hit = /(rs\.?|pkr|amount|total|paid|sent|debit|payment)/i.test(l);
+    (l.match(/\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{2,9}/g) || []).forEach((x) => {
+      const v = num(x); if (!(v >= 10) || v > 99999999) return;
+      if (/^\d{9,}$/.test(x)) return;
+      if (hit && (best === null || v > best)) best = v;
+      if (any === null || v > any) any = v;
+    });
+  });
+  let date = '';
+  let mt = text.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+  if (mt) { let [, d, mo, y] = mt; y = y.length === 2 ? '20' + y : y; if (+mo > 12) [d, mo] = [mo, d]; date = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
+  else if ((mt = text.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})[a-z]*,?\s+(\d{4})/)) && MON[mt[2].toLowerCase()]) date = `${mt[3]}-${String(MON[mt[2].toLowerCase()]).padStart(2, '0')}-${String(mt[1]).padStart(2, '0')}`;
+  else if ((mt = text.match(/([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})/)) && MON[mt[1].toLowerCase()]) date = `${mt[3]}-${String(MON[mt[1].toLowerCase()]).padStart(2, '0')}-${String(mt[2]).padStart(2, '0')}`;
+  let merchant = '';
+  const toLine = lines.find((l) => /^(paid to|sent to|to|beneficiary|merchant|receiver|payee)\b[:\s]/i.test(l));
+  if (toLine) merchant = toLine.replace(/^(paid to|sent to|to|beneficiary|merchant|receiver|payee)\b[:\s]*/i, '').trim();
+  if (!merchant) merchant = lines.find((l) => /[A-Za-z]{3,}/.test(l) && !/(receipt|invoice|date|time|amount|total|tel|phone|ntn|gst|thank|successful|transaction)/i.test(l)) || '';
+  merchant = merchant.replace(/[^A-Za-z0-9 &'.\-]/g, '').trim().slice(0, 40);
+  const income = /(received|credited|deposit)/i.test(text) && !/(sent|paid|debit)/i.test(text);
+  return { amount: best ?? any, date, merchant, income };
+}
+async function shrink(file) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  const sc = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = img.width * sc; c.height = img.height * sc;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
 function Add({ D, uid, load, go, pop, preset, setPreset }) {
   const [kind, setKind] = useState(preset?.kind || 'expense');
   useEffect(() => { if (preset) setPreset(null); }, []); // eslint-disable-line
   const [f, setF] = useState({ amount: '', category_id: preset?.category_id || '', account_id: '', to_account_id: '', merchant: '', occurred_on: ymd(new Date()) });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [scan, setScan] = useState(''); const [pv, setPv] = useState('');
   const cats = D.cats.filter((c) => c.kind === kind);
+  async function onFile(e) {
+    const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+    setErr(''); setScan('Reading image…'); setPv(URL.createObjectURL(file));
+    try {
+      const cv = await shrink(file);
+      const T = await import('tesseract.js');
+      const w = await T.createWorker('eng', 1, { logger: (m) => { if (m.status === 'recognizing text') setScan('Reading text… ' + Math.round(m.progress * 100) + '%'); else if (m.status) setScan(m.status.includes('load') || m.status.includes('init') ? 'Preparing scanner (first time only)…' : scan); } });
+      const { data } = await w.recognize(cv); await w.terminate();
+      const r = parseReceipt(data.text || '');
+      const k2 = r.income ? 'income' : 'expense'; setKind(k2);
+      const past = D.txAll.find((t) => r.merchant && t.merchant && t.merchant.toLowerCase().includes(r.merchant.toLowerCase().slice(0, 8)));
+      setF((o) => ({ ...o, amount: r.amount ? String(r.amount) : o.amount, merchant: r.merchant || o.merchant, occurred_on: r.date || o.occurred_on, category_id: past?.category_id || o.category_id, account_id: past?.account_id || o.account_id }));
+      setScan(r.amount ? `✅ Found ${r.amount.toLocaleString()}${r.merchant ? ' · ' + r.merchant : ''}${past ? ' · category remembered' : ''}. Check below, then save.` : '⚠️ Could not read an amount. Fill it in below.');
+    } catch (x) { setScan('⚠️ Could not read this image. Try a clearer, closer photo or enter manually.'); }
+  }
   async function save(e) {
     e.preventDefault(); setErr(''); setBusy(true);
     if (kind === 'transfer' && (!f.account_id || f.account_id === f.to_account_id)) { setBusy(false); return setErr('Pick a From account, and a different To account.'); }
@@ -379,6 +430,8 @@ function Add({ D, uid, load, go, pop, preset, setPreset }) {
   return (
     <>
       <h1>Add entry</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Log money in or out.</p>
+      <label className="scanbtn"><input type="file" accept="image/*" onChange={onFile} hidden />📷 Scan receipt or upload screenshot</label>
+      {scan && <div className="scanres">{pv && <img src={pv} alt="" />}<span>{scan}</span></div>}
       <div className="seg">{['expense', 'income', 'transfer'].map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'expense' ? 'Expense' : k === 'income' ? 'Income' : 'Transfer'}</button>)}</div>
       <form onSubmit={save}>
         <input type="number" inputMode="decimal" min="1" step="any" placeholder="Amount (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ fontSize: 28, fontWeight: 700 }} />

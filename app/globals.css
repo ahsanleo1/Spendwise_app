@@ -213,3 +213,8 @@ button:active:not(.orb){transform:scale(.95)}
 .link{background:none;border:0;color:#B9A8FF;font-weight:800;padding:8px 0}
 
 .pills.dense{gap:3px}.pills.dense .pcol span{font-size:9px;height:12px;white-space:nowrap;overflow:visible}.pills.dense .ptrack{border-radius:6px}
+
+.scanbtn{display:flex;align-items:center;justify-content:center;gap:8px;padding:16px;border-radius:22px;font-weight:800;margin-bottom:12px;cursor:pointer;background:linear-gradient(135deg,rgba(156,143,240,.35),rgba(24,224,176,.25));border:1px solid rgba(255,255,255,.3);box-shadow:0 0 22px rgba(24,224,176,.3)}
+.scanbtn:active{transform:scale(.98)}
+.scanres{display:flex;gap:12px;align-items:center;padding:10px 12px;border-radius:18px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);margin-bottom:12px;font-size:13px}
+.scanres img{width:54px;height:54px;object-fit:cover;border-radius:12px}
