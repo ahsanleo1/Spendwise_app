@@ -99,6 +99,13 @@ function Main({ session }) {
     if (p.data) setHide(!!p.data.privacy_mode);
   }, [uid]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const set = (rx, ry) => document.querySelectorAll('.stack').forEach((el) => { el.style.setProperty('--rx', rx.toFixed(1) + 'deg'); el.style.setProperty('--ry', ry.toFixed(1) + 'deg'); });
+    const onMove = (e) => set(((e.clientY / window.innerHeight) - .5) * -8, ((e.clientX / window.innerWidth) - .5) * 10);
+    const onTilt = (e) => { if (e.gamma == null) return; set(Math.max(-8, Math.min(8, ((e.beta || 45) - 45) * -.2)), Math.max(-10, Math.min(10, e.gamma * .25))); };
+    window.addEventListener('pointermove', onMove); window.addEventListener('deviceorientation', onTilt);
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('deviceorientation', onTilt); };
+  }, []);
 
   const m = (n) => (hide ? 'PKR ••••••' : fmt(n));
   const ctx = { D, uid, load, m, hide, setHide, pop, go: (t, s = null) => { setTab(t); setSub(s); } };

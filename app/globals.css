@@ -63,3 +63,41 @@ body:after{width:480px;height:480px;right:-180px;bottom:6vh;background:radial-gr
 .conf{position:fixed;top:70px;left:50%;z-index:69;pointer-events:none;font-size:20px;animation:burst 1.1s ease-out both}
 @keyframes burst{from{opacity:1;transform:translate(0,0) scale(.6)}to{opacity:0;transform:translate(var(--x),var(--y)) scale(1.2) rotate(200deg)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== Floating & dynamic everything ===== */
+@keyframes rise{from{opacity:0;transform:translateY(26px) scale(.95)}to{opacity:1;transform:none}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes bobx{0%,100%{transform:translateY(0) rotate(0)}30%{transform:translateY(-5px) rotate(-4deg)}70%{transform:translateY(-2px) rotate(4deg)}}
+@keyframes hop{0%,80%,100%{transform:translateY(0)}88%{transform:translateY(-6px)}94%{transform:translateY(0)}}
+@keyframes grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes growy{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes ping{0%,100%{box-shadow:0 0 0 0 rgba(185,168,255,.5)}50%{box-shadow:0 0 0 7px rgba(185,168,255,0)}}
+.app>h1,.app>h2,.app>.row,.app>.seg,.app>form,.app>p,.app>.empty,.app>.acts,.app>.back{animation:rise .6s cubic-bezier(.34,1.56,.64,1) both}
+.card,.tx,.menu{animation:rise .6s cubic-bezier(.34,1.56,.64,1) both,bob 5.5s ease-in-out .8s infinite;transition:box-shadow .25s,filter .25s}
+.card:nth-child(2n),.tx:nth-child(2n),.menu:nth-child(2n){animation-duration:.6s,6.4s}
+.card:nth-child(3n),.tx:nth-child(3n),.menu:nth-child(3n){animation-duration:.6s,4.8s;animation-delay:.08s,1s}
+.card:nth-child(4n),.tx:nth-child(4n),.menu:nth-child(4n){animation-delay:.16s,1.2s}
+.card:nth-child(5n),.tx:nth-child(5n),.menu:nth-child(5n){animation-delay:.24s,.5s}
+.card:nth-child(n+6),.tx:nth-child(n+6),.menu:nth-child(n+6){animation-delay:.32s,.9s}
+.tx{background:var(--glass);border:1px solid rgba(255,255,255,.16);border-radius:22px;padding:12px 14px;margin-bottom:10px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 14px 26px -14px rgba(0,0,0,.6)}
+.card,.menu{box-shadow:0 18px 32px -16px rgba(0,0,0,.65)}
+.dot{background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.25);box-shadow:0 8px 18px -6px rgba(0,0,0,.5),0 0 14px rgba(185,168,255,.25);animation:bobx 4.6s ease-in-out infinite}
+.tx:nth-child(2n) .dot,.acts button:nth-child(2n) .dot{animation-duration:5.4s;animation-delay:-1.2s}
+.tx:nth-child(3n) .dot,.acts button:nth-child(3n) .dot{animation-duration:4s;animation-delay:-2.4s}
+.acts .dot{box-shadow:0 14px 24px -8px rgba(0,0,0,.6),0 0 22px rgba(156,143,240,.4)}
+.acts button{transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+.acts button:active{transform:scale(.9)}
+.back{animation:bob 4.5s ease-in-out infinite}
+.pill{animation:ping 2.8s ease-out infinite}
+.bar>i{transform-origin:left;animation:grow 1s cubic-bezier(.34,1.56,.64,1) .3s both}
+.pfill{transform-origin:bottom;animation:growy .9s cubic-bezier(.34,1.56,.64,1) both}
+.pcol:nth-child(2) .pfill{animation-delay:.05s}.pcol:nth-child(3) .pfill{animation-delay:.1s}.pcol:nth-child(4) .pfill{animation-delay:.15s}.pcol:nth-child(5) .pfill{animation-delay:.2s}.pcol:nth-child(6) .pfill{animation-delay:.25s}.pcol:nth-child(7) .pfill{animation-delay:.3s}
+.nav button.on .ic{animation:hop 2.6s ease-in-out infinite}
+.btn,.card button,.menu{transition:transform .2s cubic-bezier(.34,1.56,.64,1),filter .2s}
+button:active:not(.orb){transform:scale(.95)}
+@media (hover:hover){.card:hover,.tx:hover,.menu:hover{filter:brightness(1.12);box-shadow:0 26px 40px -14px rgba(0,0,0,.75),0 0 28px rgba(156,143,240,.25)}.btn:hover{transform:translateY(-2px) scale(1.01)}}
+.stack{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .18s ease-out;will-change:transform}
+.isle{animation:bob 6s ease-in-out infinite}
+.isle{transform:translateX(-50%)}
+@keyframes bob2{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,-3px)}}
+.isle{animation:bob2 6s ease-in-out infinite}
