@@ -184,10 +184,19 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const left = Math.max(budget - spent, 0);
   const safe = budget ? left / daysLeft() : 0;
   const pct = budget ? Math.min(100, (spent / budget) * 100) : 0;
+  const sal = D.txAll.find((t) => t.kind === 'income' && t.categories?.name === 'Salary');
+  const pday = sal ? +sal.occurred_on.slice(8, 10) : null;
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const nextPay = (() => { if (!pday) return null; const dim = (y, mo) => new Date(y, mo + 1, 0).getDate(); let d = new Date(t0.getFullYear(), t0.getMonth(), Math.min(pday, dim(t0.getFullYear(), t0.getMonth()))); if (d <= t0) d = new Date(t0.getFullYear(), t0.getMonth() + 1, Math.min(pday, dim(t0.getFullYear(), t0.getMonth() + 1))); return d; })();
+  const toPay = nextPay ? Math.max(1, Math.round((nextPay - t0) / 864e5)) : daysLeft();
+  const ring = budget ? pct : Math.max(0, Math.min(100, ((30 - toPay) / 30) * 100));
+  const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
+  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const hero = [
-    { l: 'Safe to spend today', v: safe, s: `${daysLeft()} days left this month` },
-    { l: 'Left this month', v: left, s: `of ${m(budget)} budget` },
-    { l: 'Spent this month', v: spent, s: `${Math.round(pct)}% of your budget` },
+    { k: 'SAFE TODAY', v: budget ? safe : cash / toPay, s: budget ? `${daysLeft()} days left this month` : `${toPay} days to ${nextPay ? 'payday' : 'month end'}` },
+    { k: budget ? 'LEFT THIS MONTH' : 'CASH NOW', v: budget ? left : cash, s: budget ? `of ${m(budget)} budget` : `${D.accts.filter((a) => !a.is_liability).length} accounts` },
+    { k: budget ? 'SPENT THIS MONTH' : 'NET WORTH', v: budget ? spent : net, s: budget ? `${Math.round(pct)}% of your budget` : owed ? `after ${m(owed)} card debt` : 'assets minus debts' },
   ][mode];
   const shown = useCount(hero.v);
   const hr = new Date().getHours();
@@ -199,14 +208,12 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const quick = D.cats.filter((c) => c.kind === 'expense').sort((a, b) => (pri.indexOf(a.name) < 0 ? 99 : pri.indexOf(a.name)) - (pri.indexOf(b.name) < 0 ? 99 : pri.indexOf(b.name))).slice(0, 7);
   const nb = upcoming(D.bills)[0];
   const trip = D.trips[0]; const tripTotal = trip ? D.tripExp.filter((e) => e.trip_id === trip.id).reduce((s, e) => s + +e.amount, 0) : 0;
-  const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
-  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const gp = D.goals.length ? D.goals.reduce((s, g) => s + Math.min(1, +g.saved / (+g.target || 1)), 0) / D.goals.length * 100 : 0;
   const lent = D.loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
   const borrowed = D.loans.filter((l) => l.direction !== 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
   const weekSpent = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= daysAgo(6)).reduce((s, t) => s + +t.amount, 0);
   const urgent = nb && nb.inDays <= 3;
-  const kf = (n) => (hide ? '••••' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : Math.round(n) + '');
+  const kf = (n) => { if (hide) return '••••'; const a = Math.abs(n), s = n < 0 ? '−' : ''; return s + (a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : a >= 1e3 ? Math.round(a / 1e3) + 'K' : Math.round(a) + ''); };
   const cstars = [
     { k: 'bills', ic: '🔔', v: nb ? inLabel(nb.inDays) : 'None', n: nb ? nb.name : 'Bills', x: 20, y: 62, c: '#FFC266' },
     { k: 'bud', ic: '🎛️', v: budget ? Math.round(pct) + '%' : 'Set', n: 'Budget used', x: 80, y: 50, c: '#5CF2C8' },
@@ -254,10 +261,10 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
           <line x1={cstars[0].x} y1={cstars[0].y} x2={cstars[2].x} y2={cstars[2].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[1].x} y1={cstars[1].y} x2={cstars[3].x} y2={cstars[3].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[2].x} y1={cstars[2].y} x2={cstars[4].x} y2={cstars[4].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[3].x} y1={cstars[3].y} x2={cstars[5].x} y2={cstars[5].y} vectorEffect="non-scaling-stroke" />
         </svg>
         <button className="moon" onClick={() => setMode((mode + 1) % 3)}>
-          <svg className="mring" viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" /><circle cx="100" cy="100" r="94" className="mp" strokeDasharray={`${(pct / 100) * 590} 700`} /></svg>
-          <span className="ml">{['SAFE TODAY', 'LEFT THIS MONTH', 'SPENT THIS MONTH'][mode]}</span>
-          <span className="mv" key={mode}>{budget ? m(shown) : 'Set a budget'}</span>
-          <span className="ms">{budget ? hero.s : 'Add limits in Budgets'}</span>
+          <svg className="mring" viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" /><circle cx="100" cy="100" r="94" className="mp" strokeDasharray={`${(ring / 100) * 590} 700`} /></svg>
+          <span className="ml">{hero.k}</span>
+          <span className="mv" key={mode}>{m(shown)}</span>
+          <span className="ms">{hero.s}</span>
         </button>
         {cstars.map((s, i) => (
           <button key={s.k} className="cstar" style={{ left: s.x + '%', top: s.y / 4 + '%', '--c': s.c, animationDelay: -i * 0.9 + 's', animationDuration: 5 + (i % 3) + 's' }} onClick={() => setBurst(s.k)}>
