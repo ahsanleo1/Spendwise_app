@@ -173,3 +173,24 @@ button:active:not(.orb){transform:scale(.95)}
 @keyframes bpop{from{opacity:0;transform:scale(.8) translateY(30px)}to{opacity:1;transform:none}}
 @keyframes bico{from{opacity:0;transform:scale(.3) rotate(-30deg) translateY(60px)}to{opacity:1;transform:none}}
 @keyframes bchip{from{opacity:0;transform:scale(.2) translate(-40px,60px)}to{opacity:1;transform:none}}
+
+/* Constellation hero */
+.cons{position:relative;height:400px;margin:14px -6px 18px;transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .18s ease-out}
+.cstars i{position:absolute;border-radius:50%;background:#fff;opacity:.8;animation:twinkle 3s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.4)}}
+.clines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.clines line{stroke:rgba(255,255,255,.3);stroke-width:1.2;stroke-dasharray:2 7;animation:cdash 3s linear infinite}
+@keyframes cdash{to{stroke-dashoffset:-18}}
+.moon{position:absolute;left:50%;top:50%;width:158px;height:158px;margin:-79px 0 0 -79px;border-radius:50%;border:0;color:#1a1060;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;background:radial-gradient(circle at 35% 28%,#fff,#e1dbff 42%,#9d94ee 100%);box-shadow:0 0 50px rgba(185,168,255,.85),0 0 110px rgba(24,224,176,.35);animation:float 6s ease-in-out infinite;-webkit-tap-highlight-color:transparent;font:inherit}
+.moon:active{transform:scale(.96)}
+.mring{position:absolute;inset:-9px;width:calc(100% + 18px);height:calc(100% + 18px);transform:rotate(-90deg);pointer-events:none}
+.mring circle{fill:none;stroke:rgba(255,255,255,.18);stroke-width:3}.mring .mp{stroke:#5CF2C8;stroke-linecap:round;filter:drop-shadow(0 0 6px #5CF2C8)}
+.ml{font-size:9.5px;font-weight:800;letter-spacing:1px;opacity:.65}
+.mv{font-size:21px;font-weight:300;letter-spacing:-.8px;margin:3px 0;white-space:nowrap;animation:swap .45s cubic-bezier(.34,1.56,.64,1) both}
+.ms{font-size:10px;opacity:.65;max-width:110px;line-height:1.2}
+.cstar{position:absolute;width:96px;margin-left:-48px;margin-top:-30px;background:none;border:0;color:#fff;text-align:center;cursor:pointer;font:inherit;animation:cfloat 5s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
+.cs-ic{display:flex;width:56px;height:56px;margin:0 auto 4px;border-radius:50%;align-items:center;justify-content:center;font-size:24px;background:radial-gradient(circle at 35% 25%,rgba(255,255,255,.6),color-mix(in srgb,var(--c) 38%,transparent) 72%);border:1px solid rgba(255,255,255,.6);box-shadow:0 0 26px color-mix(in srgb,var(--c) 70%,transparent)}
+.cstar b{display:block;font-size:13px;font-weight:800;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+.cstar small{display:block;font-size:10.5px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cstar:active .cs-ic{transform:scale(.9)}
+@keyframes cfloat{0%,100%{transform:translate(0,0)}33%{transform:translate(4px,-8px)}66%{transform:translate(-4px,-3px)}}

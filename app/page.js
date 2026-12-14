@@ -103,7 +103,7 @@ function Main({ session }) {
   }, [uid]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    const set = (rx, ry) => document.querySelectorAll('.stack').forEach((el) => { el.style.setProperty('--rx', rx.toFixed(1) + 'deg'); el.style.setProperty('--ry', ry.toFixed(1) + 'deg'); });
+    const set = (rx, ry) => document.querySelectorAll('.stack,.cons').forEach((el) => { el.style.setProperty('--rx', rx.toFixed(1) + 'deg'); el.style.setProperty('--ry', ry.toFixed(1) + 'deg'); });
     const onMove = (e) => set(((e.clientY / window.innerHeight) - .5) * -8, ((e.clientX / window.innerWidth) - .5) * 10);
     const onTilt = (e) => { if (e.gamma == null) return; set(Math.max(-8, Math.min(8, ((e.beta || 45) - 45) * -.2)), Math.max(-10, Math.min(10, e.gamma * .25))); };
     window.addEventListener('pointermove', onMove); window.addEventListener('deviceorientation', onTilt);
@@ -206,6 +206,15 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const borrowed = D.loans.filter((l) => l.direction !== 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
   const weekSpent = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= daysAgo(6)).reduce((s, t) => s + +t.amount, 0);
   const urgent = nb && nb.inDays <= 3;
+  const kf = (n) => (hide ? '••••' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : Math.round(n) + '');
+  const cstars = [
+    { k: 'bills', ic: '🔔', v: nb ? inLabel(nb.inDays) : 'None', n: nb ? nb.name : 'Bills', x: 20, y: 62, c: '#FFC266' },
+    { k: 'bud', ic: '🎛️', v: budget ? Math.round(pct) + '%' : 'Set', n: 'Budget used', x: 80, y: 50, c: '#5CF2C8' },
+    { k: 'trip', ic: '✈️', v: trip ? kf(tripTotal) : 'Start', n: trip ? trip.name : 'Trip Split', x: 10, y: 196, c: '#7C9CFF' },
+    { k: 'goal', ic: '🎯', v: D.goals.length ? Math.round(gp) + '%' : 'New', n: 'Goals', x: 90, y: 214, c: '#B9A8FF' },
+    { k: 'fc', ic: '📈', v: kf(cash), n: 'Cash now', x: 24, y: 346, c: '#FF7AB6' },
+    { k: 'nw', ic: '💎', v: kf(net), n: 'Net worth', x: 76, y: 350, c: '#6FD3FF' },
+  ];
   const tiles = [
     { k: 'bills', ic: '🔔', t: 'Bill Radar', big: nb ? nb.name : 'No bills yet', sub: nb ? `${inLabel(nb.inDays)} · ${m(nb.amount)}` : 'Tap to add one', on: () => go('more', 'bills'), warn: urgent, wide: urgent },
     { k: 'trip', ic: '✈️', t: 'Trip Split', big: trip ? trip.name : 'Start a trip', sub: trip ? `${m(tripTotal)} spent` : 'Split costs with friends', on: () => go('more', 'trips') },
@@ -237,13 +246,24 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
     <>
       <div className="row"><div><span className="mut">{greet},</span><h1>{name} <span className="wave">👋</span></h1></div>
         <button className="back" style={{ margin: 0 }} onClick={() => setHide(!hide)}>{hide ? '🙈' : '👁️'}</button></div>
-      <div className="chipsrow"><span className="chip">{mood[0]} {mood[1]}</span>{streak > 0 && <span className="chip">🔥 {streak}-day streak</span>}<span className="chip" onClick={() => setMode((mode + 1) % 3)}>👆 Tap card to flip</span></div>
-      <div className="stack" onClick={() => setMode((mode + 1) % 3)}><div className="hero">
-        <div className="row"><span style={{ opacity: .85, fontSize: 13 }}>{hero.l}</span><Ring pct={pct} size={44} color="#fff">{mood[0]}</Ring></div>
-        <div className="big" key={mode}>{budget ? m(shown) : 'Set a budget'}</div>
-        <div style={{ opacity: .85, fontSize: 13 }}>{budget ? hero.s : 'Add limits in Budgets below'}</div>
-        <div className="dots">{[0, 1, 2].map((i) => <i key={i} className={i === mode ? 'on' : ''} />)}</div>
-      </div></div>
+      <div className="chipsrow"><span className="chip">{mood[0]} {mood[1]}</span>{streak > 0 && <span className="chip">🔥 {streak}-day streak</span>}<span className="chip" onClick={() => setMode((mode + 1) % 3)}>🌙 Tap the moon to switch</span></div>
+      <div className="cons">
+        <div className="cstars">{[[8, 30, 1.5], [88, 14, 2], [30, 6, 1.2], [96, 52, 1.6], [4, 74, 1.8], [62, 96, 1.3], [20, 92, 1.6], [78, 88, 1.2]].map(([x, y, s], i) => <i key={i} style={{ left: x + '%', top: y + '%', width: s * 2, height: s * 2, animationDelay: i * 0.4 + 's' }} />)}</div>
+        <svg className="clines" viewBox="0 0 100 400" preserveAspectRatio="none">
+          {cstars.map((s, i) => <line key={i} x1="50" y1="200" x2={s.x} y2={s.y} vectorEffect="non-scaling-stroke" />)}
+          <line x1={cstars[0].x} y1={cstars[0].y} x2={cstars[2].x} y2={cstars[2].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[1].x} y1={cstars[1].y} x2={cstars[3].x} y2={cstars[3].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[2].x} y1={cstars[2].y} x2={cstars[4].x} y2={cstars[4].y} vectorEffect="non-scaling-stroke" /><line x1={cstars[3].x} y1={cstars[3].y} x2={cstars[5].x} y2={cstars[5].y} vectorEffect="non-scaling-stroke" />
+        </svg>
+        <button className="moon" onClick={() => setMode((mode + 1) % 3)}>
+          <svg className="mring" viewBox="0 0 200 200"><circle cx="100" cy="100" r="94" /><circle cx="100" cy="100" r="94" className="mp" strokeDasharray={`${(pct / 100) * 590} 700`} /></svg>
+          <span className="ml">{['SAFE TODAY', 'LEFT THIS MONTH', 'SPENT THIS MONTH'][mode]}</span>
+          <span className="mv" key={mode}>{budget ? m(shown) : 'Set a budget'}</span>
+          <span className="ms">{budget ? hero.s : 'Add limits in Budgets'}</span>
+        </button>
+        {cstars.map((s, i) => (
+          <button key={s.k} className="cstar" style={{ left: s.x + '%', top: s.y / 4 + '%', '--c': s.c, animationDelay: -i * 0.9 + 's', animationDuration: 5 + (i % 3) + 's' }} onClick={() => setBurst(s.k)}>
+            <span className="cs-ic">{s.ic}</span><b>{s.v}</b><small>{s.n}</small>
+          </button>))}
+      </div>
       <div className="acts">{[['💸', 'Expense', () => { setPreset({ kind: 'expense' }); go('add'); }], ['💰', 'Income', () => { setPreset({ kind: 'income' }); go('add'); }], ['✈️', 'Trip', () => go('more', 'trips')], ['🔔', 'Bills', () => go('more', 'bills')]].map(([i, l, f]) => <button key={l} onClick={f}><span className="dot">{i}</span>{l}</button>)}</div>
       {quick.length > 0 && (<>
         <div className="sec">Quick add</div>
