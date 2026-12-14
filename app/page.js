@@ -80,7 +80,7 @@ function Main({ session }) {
   const load = useCallback(async () => {
     const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
-      supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(60)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
+      supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(200)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('name'),
       supabase.from('accounts').select('*').order('created_at'),
       supabase.from('budgets').select('*'),
@@ -378,26 +378,56 @@ function Add({ D, uid, load, go, pop, preset, setPreset }) {
   );
 }
 
+const CPER = [['7D', '7 days'], ['30D', '30 days'], ['MO', 'This month'], ['3M', '3 months'], ['ALL', 'All']];
 function Clarity({ D, m }) {
-  const ex = D.tx.filter((t) => t.kind === 'expense');
-  const by = {}; ex.forEach((t) => { const n = t.categories?.name || 'Other'; by[n] = (by[n] || 0) + +t.amount; });
-  const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
-  const total = rows.reduce((s, r) => s + r[1], 0);
-  const income = D.tx.filter((t) => t.kind === 'income').reduce((s, t) => s + +t.amount, 0);
+  const [per, setPer] = useState('MO');
+  const [open, setOpen] = useState(null);
+  const [more, setMore] = useState(false);
+  const now = new Date();
+  const from = per === '7D' ? daysAgo(6) : per === '30D' ? daysAgo(29) : per === 'MO' ? ymd(new Date(now.getFullYear(), now.getMonth(), 1)) : per === '3M' ? daysAgo(89) : '0000';
+  const ex = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= from);
+  const by = {};
+  ex.forEach((t) => { const n = t.categories?.name || 'Other'; (by[n] = by[n] || { v: 0, list: [] }); by[n].v += +t.amount; by[n].list.push(t); });
+  const rows = Object.entries(by).sort((a, b) => b[1].v - a[1].v);
+  const total = rows.reduce((s, r) => s + r[1].v, 0);
+  const income = D.txAll.filter((t) => t.kind === 'income' && t.occurred_on >= from).reduce((s, t) => s + +t.amount, 0);
   const week = D.txAll.filter((t) => t.kind === 'expense' && t.occurred_on >= daysAgo(6)).reduce((s, t) => s + +t.amount, 0);
+  const mon = (d) => d.slice(0, 7);
   return (
     <>
-      <h1>Clarity</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Where your money went.</p>
+      <h1>Clarity</h1><p className="mut" style={{ margin: '4px 0 12px' }}>Where your money went.</p>
       <div className="card"><div className="row"><b>Last 7 days</b><span className="pill">{m(week)}</span></div><PillChart txAll={D.txAll} /></div>
+      <div className="cper">{CPER.map(([k, l]) => <button key={k} className={per === k ? 'on' : ''} onClick={() => { setPer(k); setOpen(null); }}>{k === 'MO' ? 'Month' : k === 'ALL' ? 'All' : k}</button>)}</div>
       <div className="row" style={{ gap: 10 }}>
-        <div className="card" style={{ flex: 1 }}><div className="mut">Income this month</div><b className="pos">{m(income)}</b></div>
-        <div className="card" style={{ flex: 1 }}><div className="mut">Spent this month</div><b>{m(total)}</b></div>
+        <div className="card" style={{ flex: 1 }}><div className="mut">Income</div><b className="pos">{m(income)}</b></div>
+        <div className="card" style={{ flex: 1 }}><div className="mut">Spent</div><b>{m(total)}</b></div>
       </div>
-      {rows.length === 0 && <p className="empty">Nothing to analyse yet.</p>}
-      {rows.map(([n, v]) => (
-        <div key={n} className="card"><div className="row"><span>{ICONS[n] || '💳'} <b>{n}</b></span><span>{m(v)}</span></div>
-          <div className="bar" style={{ marginTop: 10 }}><i style={{ width: (v / total) * 100 + '%' }} /></div></div>
-      ))}
+      {rows.length === 0 && <p className="empty">Nothing in this period.</p>}
+      {rows.map(([n, o]) => {
+        const isOpen = open === n;
+        const months = {}; o.list.forEach((t) => { months[mon(t.occurred_on)] = (months[mon(t.occurred_on)] || 0) + +t.amount; });
+        const mk = Object.keys(months).sort(); const mx = Math.max(...Object.values(months), 1);
+        const list = [...o.list].sort((a, b) => (a.occurred_on < b.occurred_on ? 1 : -1));
+        const shown = more ? list : list.slice(0, 8);
+        return (
+          <div key={n} className={'card acc' + (isOpen ? ' open' : '')}>
+            <div className="row" onClick={() => { setOpen(isOpen ? null : n); setMore(false); }} style={{ cursor: 'pointer' }}>
+              <span>{ICONS[n] || '💳'} <b>{n}</b><span className="mut"> · {o.list.length}× · avg {m(o.v / o.list.length).replace('PKR ', '')}</span></span>
+              <span>{m(o.v)} <span className="mut">{isOpen ? '▴' : '▾'}</span></span>
+            </div>
+            <div className="bar" style={{ marginTop: 10 }}><i style={{ width: (o.v / total) * 100 + '%' }} /></div>
+            {isOpen && (
+              <div className="accb">
+                {mk.length > 1 && <div className="mbars">{mk.map((k) => <div key={k}><i style={{ height: Math.max(8, (months[k] / mx) * 64) }} /><span>{new Date(k + '-01').toLocaleString('en', { month: 'short' })}</span><b>{Math.round(months[k] / 1000)}K</b></div>)}</div>}
+                {shown.map((t) => (
+                  <div key={t.id} className="tx"><div style={{ flex: 1 }}><div style={{ fontWeight: 600 }}>{t.merchant || n}</div><div className="mut">{t.occurred_on}</div></div><b>−{m(t.amount).replace('PKR ', '')}</b></div>
+                ))}
+                {list.length > 8 && <button className="link" onClick={() => setMore(!more)}>{more ? 'Show less' : `Show all ${list.length}`}</button>}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </>
   );
 }

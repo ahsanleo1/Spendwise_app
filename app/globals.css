@@ -197,3 +197,17 @@ button:active:not(.orb){transform:scale(.95)}
 
 .moon{--mcd:color-mix(in srgb,var(--mc,#5CF2C8) 55%,#1a1060)}
 .moon:before{content:'';position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 50% 100%,color-mix(in srgb,var(--mc,#5CF2C8) 45%,transparent),transparent 65%);pointer-events:none}
+
+/* Clarity accordion */
+.cper{display:flex;padding:4px;border-radius:99px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);margin:4px 0 12px}
+.cper button{flex:1;border:0;background:transparent;color:inherit;padding:8px 0;border-radius:99px;font-weight:800;font-size:13px;opacity:.7;transition:all .25s}
+.cper button.on{opacity:1;color:#0a0626;background:linear-gradient(135deg,#9C8FF0,#18E0B0);box-shadow:0 0 18px rgba(24,224,176,.55)}
+.acc{transition:box-shadow .3s,border-color .3s}
+.acc:active{box-shadow:0 0 18px rgba(185,168,255,.5)}
+.acc.open{border-color:#B9A8FF;box-shadow:0 0 26px rgba(185,168,255,.55),inset 0 0 18px rgba(185,168,255,.12)}
+.accb{margin-top:12px;border-top:1px solid rgba(255,255,255,.12);padding-top:8px;animation:bfade .3s}
+.mbars{display:flex;gap:10px;align-items:flex-end;margin:6px 0 10px;text-align:center}
+.mbars>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px}
+.mbars i{width:100%;border-radius:10px 10px 4px 4px;background:linear-gradient(to top,#9C8FF055,#18E0B0);box-shadow:0 0 12px rgba(24,224,176,.4)}
+.mbars span{font-size:11px;opacity:.65}.mbars b{font-size:11px}
+.link{background:none;border:0;color:#B9A8FF;font-weight:800;padding:8px 0}
