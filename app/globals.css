@@ -139,3 +139,19 @@ button:active:not(.orb){transform:scale(.95)}
 .tile .ts{font-size:11px;opacity:.6;margin-top:2px;position:relative}
 .tile.warn .tb{color:var(--a)}
 .qchip.on{background:linear-gradient(135deg,#9C8FF0,#18E0B0);color:#07051A;border-color:transparent;box-shadow:0 0 22px rgba(24,224,176,.4)}
+
+/* 3D goal cards */
+.grail{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:18px calc(50% - 125px) 26px;margin:0 -18px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.grail::-webkit-scrollbar{display:none}
+.gcard{flex:0 0 250px;scroll-snap-align:center;text-align:left;color:inherit;font:inherit;cursor:pointer;position:relative;padding:18px;border-radius:28px;border:1px solid rgba(255,255,255,.28);background:linear-gradient(150deg,rgba(185,168,255,.30),rgba(24,224,176,.14) 70%,rgba(255,255,255,.06));box-shadow:0 22px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);transition:box-shadow .3s,border-color .3s;will-change:transform}
+.gcard.on{border-color:var(--g);box-shadow:0 22px 44px rgba(0,0,0,.5),0 0 28px rgba(92,242,200,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.gic{font-size:40px;display:inline-block;animation:float 4s ease-in-out infinite;filter:drop-shadow(0 8px 10px rgba(0,0,0,.4))}
+.gname{font-weight:700;font-size:17px;margin:6px 0 0}
+.gpct{font-size:54px;font-weight:800;line-height:1.1;margin:4px 0 8px;background:linear-gradient(135deg,#fff,var(--g));-webkit-background-clip:text;background-clip:text;color:transparent}
+.gpct small{font-size:22px}
+.gsub{font-size:13px;opacity:.75;margin-top:8px}
+.gfam{position:absolute;top:16px;right:16px}
+.gtap{font-size:12px;opacity:.6;margin-top:12px;text-align:center}
+.gpanel{animation:rise .45s cubic-bezier(.34,1.56,.64,1) both!important}
+.gadd input{margin-bottom:8px}
+.ghist{animation:none!important}

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 
 const fmt = (n) => 'PKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
@@ -334,19 +334,130 @@ function Clarity({ D, m }) {
   );
 }
 
+const GICONS = ['🎯', '🏡', '✈️', '🚗', '💍', '🎓', '📱', '🏖️', '💰', '🎁'];
 function Goals({ D, uid, load, m, pop }) {
   const [f, setF] = useState({ name: '', target: '', share: false });
+  const [sel, setSel] = useState(null);
+  const [hist, setHist] = useState([]);
+  const [edit, setEdit] = useState(false);
+  const [ef, setEf] = useState({});
+  const [amt, setAmt] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const rail = useRef(null);
   const fam = D.fams[0];
-  async function add(e) { e.preventDefault(); await supabase.from('goals').insert({ user_id: uid, name: f.name, target: +f.target, family_id: f.share && fam ? fam.id : null }); setF({ name: '', target: '', share: false }); load(); }
-  async function put(g) { const v = prompt('Amount to add (PKR)'); if (!v || isNaN(+v)) return; await supabase.from('goals').update({ saved: +g.saved + +v }).eq('id', g.id); await load(); const np = Math.round(((+g.saved + +v) / +g.target) * 100); pop('🏡', g.name + ' at ' + np + '%', `+PKR ${(+v).toLocaleString('en-US')} added just now`); }
+  const goals = D.goals;
+  const g = goals.find((x) => x.id === sel) || null;
+  const mine = g && g.user_id === uid;
+
+  function tilt() {
+    const el = rail.current; if (!el) return;
+    const mid = el.scrollLeft + el.clientWidth / 2;
+    [...el.children].forEach((c) => {
+      const d = (c.offsetLeft + c.offsetWidth / 2 - mid) / c.offsetWidth;
+      const a = Math.max(-1.4, Math.min(1.4, d));
+      c.style.transform = `perspective(900px) rotateY(${-a * 38}deg) scale(${1 - Math.min(Math.abs(a), 1.2) * 0.12}) translateZ(${-Math.abs(a) * 40}px)`;
+      c.style.opacity = 1 - Math.min(Math.abs(a), 1.4) * 0.3;
+    });
+  }
+  useEffect(() => { tilt(); }, [goals.length, sel]);
+
+  async function loadHist(id) {
+    const { data } = await supabase.from('goal_payments').select('*').eq('goal_id', id).order('paid_on', { ascending: false }).order('created_at', { ascending: false });
+    setHist(data || []);
+  }
+  function pick(id) {
+    if (sel === id) { setSel(null); setEdit(false); return; }
+    setSel(id); setEdit(false); setAmt(''); setNote(''); setHist([]); loadHist(id);
+  }
+  async function deposit(sign) {
+    const v = +amt; if (!g || !v || v <= 0 || busy) return;
+    setBusy(true);
+    const delta = sign * v;
+    const { error } = await supabase.from('goal_payments').insert({ goal_id: g.id, user_id: uid, amount: delta, note: note.trim() || null });
+    if (error) { setBusy(false); alert(error.message); return; }
+    await supabase.from('goals').update({ saved: Math.max(0, +g.saved + delta) }).eq('id', g.id);
+    setAmt(''); setNote('');
+    await load(); await loadHist(g.id); setBusy(false);
+    const np = Math.round(((+g.saved + delta) / +g.target) * 100);
+    pop(g.icon || '🎯', g.name + ' at ' + np + '%', `${sign > 0 ? '+' : '−'}PKR ${v.toLocaleString('en-US')} ${sign > 0 ? 'added' : 'withdrawn'}`);
+  }
+  async function delPay(p) {
+    if (!confirm('Remove this entry of ' + m(Math.abs(p.amount)) + '?')) return;
+    await supabase.from('goal_payments').delete().eq('id', p.id);
+    await supabase.from('goals').update({ saved: Math.max(0, +g.saved - +p.amount) }).eq('id', g.id);
+    await load(); await loadHist(g.id);
+  }
+  function startEdit() { setEf({ name: g.name, target: g.target, due_on: g.due_on || '', icon: g.icon || '🎯' }); setEdit(true); }
+  async function saveEdit(e) {
+    e.preventDefault();
+    await supabase.from('goals').update({ name: ef.name, target: +ef.target, due_on: ef.due_on || null, icon: ef.icon }).eq('id', g.id);
+    setEdit(false); await load(); pop(ef.icon, 'Goal updated', ef.name);
+  }
+  async function delGoal() {
+    if (!confirm('Delete "' + g.name + '" and its history? This cannot be undone.')) return;
+    await supabase.from('goals').delete().eq('id', g.id);
+    setSel(null); load();
+  }
+  async function add(e) {
+    e.preventDefault();
+    await supabase.from('goals').insert({ user_id: uid, name: f.name, target: +f.target, family_id: f.share && fam ? fam.id : null });
+    setF({ name: '', target: '', share: false }); load();
+  }
+  const earlier = g ? Math.max(0, +g.saved - hist.reduce((s, p) => s + +p.amount, 0)) : 0;
+  const dleft = g && g.due_on ? Math.ceil((new Date(g.due_on) - new Date()) / 864e5) : null;
+  const left = g ? Math.max(0, +g.target - +g.saved) : 0;
+
   return (
     <>
-      <h1>Goals</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Save for what matters.</p>
-      {D.goals.length === 0 && <p className="empty">No goals yet. Create your first one below.</p>}
-      {D.goals.map((g) => { const p = Math.min(100, (g.saved / g.target) * 100); const mine = g.user_id === uid; return (
-        <div key={g.id} className="card"><div className="row"><b>{g.name}</b><span>{g.family_id && <span className="pill" style={{ marginRight: 6 }}>Family</span>}<span className="pill">{Math.round(p)}%</span></span></div>
-          <div className="bar" style={{ margin: '12px 0' }}><i style={{ width: p + '%' }} /></div>
-          <div className="row"><span className="mut">{m(g.saved)} of {m(g.target)}{!mine && ' · ' + (D.names[g.user_id] || 'Partner')}</span>{mine && <button className="btn sm ghost" onClick={() => put(g)}>Add money</button>}</div></div>); })}
+      <h1>Goals</h1><p className="mut" style={{ margin: '4px 0 6px' }}>Swipe the cards. Tap one to see its history.</p>
+      {goals.length === 0 && <p className="empty">No goals yet. Create your first one below.</p>}
+      <div className="grail" ref={rail} onScroll={tilt}>
+        {goals.map((x) => { const p = Math.min(100, (x.saved / x.target) * 100); return (
+          <button key={x.id} className={'gcard' + (sel === x.id ? ' on' : '')} onClick={() => pick(x.id)}>
+            <div className="gic">{x.icon || '🎯'}</div>
+            <div className="gname">{x.name}</div>
+            <div className="gpct">{Math.round(p)}<small>%</small></div>
+            <div className="bar"><i style={{ width: p + '%' }} /></div>
+            <div className="gsub">{m(x.saved)} of {m(x.target)}</div>
+            {x.family_id && <span className="pill gfam">Family</span>}
+            <div className="gtap">{sel === x.id ? '▲ Hide history' : '▼ Tap for history'}</div>
+          </button>); })}
+      </div>
+
+      {g && (
+        <div className="card gpanel">
+          {!edit ? (<>
+            <div className="row"><b style={{ fontSize: 18 }}>{g.icon || '🎯'} {g.name}</b>{mine && <button className="btn sm ghost" onClick={startEdit}>✎ Edit</button>}</div>
+            <p className="mut" style={{ margin: '6px 0 12px' }}>{left > 0 ? `${m(left)} to go` : '🎉 Goal reached!'}{dleft !== null && ` · ${dleft >= 0 ? dleft + ' days left' : Math.abs(dleft) + ' days overdue'}`}{dleft !== null && dleft > 0 && left > 0 && ` · ~${m(Math.ceil(left / dleft))}/day`}</p>
+            {mine && (<div className="gadd">
+              <input type="number" min="1" placeholder="Amount (PKR)" value={amt} onChange={(e) => setAmt(e.target.value)} />
+              <input placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn" disabled={busy} onClick={() => deposit(1)}>+ Add money</button>
+                <button className="btn ghost" disabled={busy} onClick={() => deposit(-1)}>− Withdraw</button>
+              </div></div>)}
+            <h2 style={{ marginTop: 16 }}>History</h2>
+            {hist.length === 0 && earlier === 0 && <p className="empty">No payments yet.</p>}
+            {hist.map((p) => (
+              <div key={p.id} className="tx ghist"><div className="dot">{+p.amount >= 0 ? '⬆️' : '⬇️'}</div>
+                <div style={{ flex: 1 }}><b>{p.note || (+p.amount >= 0 ? 'Deposit' : 'Withdrawal')}</b><div className="mut">{new Date(p.paid_on).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div></div>
+                <b className={+p.amount >= 0 ? 'pos' : ''}>{+p.amount >= 0 ? '+' : '−'}{m(Math.abs(p.amount))}</b>
+                {mine && <button className="btn sm ghost" style={{ marginLeft: 8 }} onClick={() => delPay(p)}>✕</button>}</div>))}
+            {earlier > 0 && <div className="tx ghist"><div className="dot">🏦</div><div style={{ flex: 1 }}><b>Earlier savings</b><div className="mut">Before history tracking</div></div><b className="pos">{m(earlier)}</b></div>}
+            {mine && <button className="btn ghost" style={{ marginTop: 12 }} onClick={delGoal}>Delete goal</button>}
+          </>) : (
+            <form onSubmit={saveEdit}>
+              <h2 style={{ marginTop: 0 }}>Edit goal</h2>
+              <div className="qscroll" style={{ marginBottom: 10 }}>{GICONS.map((i) => <button type="button" key={i} className={'qchip' + (ef.icon === i ? ' on' : '')} onClick={() => setEf({ ...ef, icon: i })}>{i}</button>)}</div>
+              <input placeholder="Goal name" value={ef.name} onChange={(e) => setEf({ ...ef, name: e.target.value })} required />
+              <input type="number" min="1" placeholder="Target (PKR)" value={ef.target} onChange={(e) => setEf({ ...ef, target: e.target.value })} required />
+              <label className="mut">Target date (optional)</label>
+              <input type="date" value={ef.due_on} onChange={(e) => setEf({ ...ef, due_on: e.target.value })} />
+              <div style={{ display: 'flex', gap: 8 }}><button className="btn">Save</button><button type="button" className="btn ghost" onClick={() => setEdit(false)}>Cancel</button></div>
+            </form>)}
+        </div>)}
+
       <h2>New goal</h2>
       <form onSubmit={add}><input placeholder="Goal name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
         <input type="number" placeholder="Target (PKR)" min="1" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} required />
