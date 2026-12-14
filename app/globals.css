@@ -138,3 +138,4 @@ button:active:not(.orb){transform:scale(.95)}
 .tile .tb{font-size:17px;font-weight:800;letter-spacing:-.4px;margin-top:2px;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .ts{font-size:11px;opacity:.6;margin-top:2px;position:relative}
 .tile.warn .tb{color:var(--a)}
+.qchip.on{background:linear-gradient(135deg,#9C8FF0,#18E0B0);color:#07051A;border-color:transparent;box-shadow:0 0 22px rgba(24,224,176,.4)}
