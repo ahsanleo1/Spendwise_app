@@ -852,8 +852,8 @@ function tripBalances(members, exps, splits, pays, cps) {
 function Trips({ D, uid, m, go, preset, setPreset }) {
   const [trips, setTrips] = useState([]); const [cur, setCur] = useState(null);
   const [name, setName] = useState(''); const [err, setErr] = useState(''); const [t0, setT0] = useState('bal');
-  const loadT = useCallback(async () => { const { data } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); setTrips(data || []); }, []);
-  useEffect(() => { loadT(); }, [loadT]);
+  const loadT = useCallback(async () => { const { data, error } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); if (error) setErr('Could not load trips: ' + error.message); setTrips(data || []); }, []);
+  useEffect(() => { loadT(); }, [loadT, uid]);
   useEffect(() => { if (preset?.trip && trips.length) { setT0(preset.tab || 'bal'); setCur(trips[0]); setPreset(null); } }, [trips]); // eslint-disable-line
   async function create(e) {
     e.preventDefault(); setErr('');
@@ -866,7 +866,9 @@ function Trips({ D, uid, m, go, preset, setPreset }) {
   return (
     <>
       <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Add your travel mates by name and split costs. For your own record.</p>
+      {err && <p className="empty" style={{ color: 'var(--r)' }}>{err}</p>}
       {trips.length === 0 && <p className="empty">No trips yet. Create one below.</p>}
+      {trips.length === 0 && <p className="mut" style={{ textAlign: 'center', fontSize: 12 }}>Signed in as {D.profile?.full_name || uid?.slice(0, 8)}</p>}
       {trips.map((t) => <button key={t.id} className="menu" onClick={() => setCur(t)}><span className="dot">✈️</span><span style={{ flex: 1 }}><b>{t.name}</b></span>›</button>)}
       <h2>Create a trip</h2>
       <form onSubmit={create}><input placeholder="Trip name, e.g. Hunza 2027" value={name} onChange={(e) => setName(e.target.value)} required />{err && <div className="err">{err}</div>}<button className="btn">Create trip</button></form>
