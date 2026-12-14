@@ -339,7 +339,7 @@ function Add({ D, uid, load, go, pop, preset, setPreset }) {
       to_account_id: kind === 'transfer' ? f.to_account_id || null : null, merchant: f.merchant || null, occurred_on: f.occurred_on,
     });
     if (error) { setBusy(false); return setErr(error.message); }
-    const adj = async (id, delta) => { const a = D.accts.find((x) => x.id === id); if (a) await supabase.from('accounts').update({ balance: +a.balance + delta }).eq('id', id); };
+    const adj = async (id, delta) => { const a = D.accts.find((x) => x.id === id); if (a) await supabase.from('accounts').update({ balance: +a.balance + (a.is_liability ? -delta : delta) }).eq('id', id); };
     if (f.account_id) await adj(f.account_id, kind === 'income' ? +f.amount : -f.amount);
     if (kind === 'transfer' && f.to_account_id) await adj(f.to_account_id, +f.amount);
     setBusy(false);
