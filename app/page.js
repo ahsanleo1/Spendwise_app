@@ -742,13 +742,53 @@ function Goals({ D, uid, load, m, pop, preset, setPreset }) {
   );
 }
 
-function More({ go, D }) {
-  const items = [['forecast', '📈', 'Cash-Flow Forecast', 'Where your balance is heading'], ['bills', '🔔', 'Bill Radar', 'Upcoming bills and income'], ['budgets', '🎛️', 'Smart Budgets', 'Monthly limits per category'], ['networth', '💎', 'Net Worth', 'Assets minus liabilities'], ['family', '👨‍👩‍👧', 'Family Mode', 'Combine accounts with your partner'], ['zakat', '🌙', 'Zakat & Sadaqah', 'Estimate and track giving'], ['trips', '✈️', 'Trip Split', 'Share trip costs with friends'], ['lending', '🤝', 'Lending Ledger', 'Money lent and borrowed'], ['privacy', '🔒', 'Privacy Mode', 'Hide balances']];
+const kfmt = (v) => (v < 0 ? '−' : '') + (Math.abs(v) >= 1000 ? (Math.abs(v) / 1000).toFixed(1).replace('.0', '') + 'K' : Math.round(Math.abs(v)));
+function Spark({ pts, c, h = 54 }) {
+  const W = 300, lo = Math.min(...pts), hi = Math.max(...pts), X = (i) => (pts.length > 1 ? (i / (pts.length - 1)) * W : 0), Y = (v) => h - 6 - ((v - lo) / (hi - lo || 1)) * (h - 12);
+  const d = pts.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' ');
+  return (
+    <svg viewBox={`0 0 ${W} ${h}`} preserveAspectRatio="none" className="spk" style={{ height: h }}>
+      <defs><linearGradient id={'sg' + c.slice(1)} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={c} stopOpacity=".45" /><stop offset="1" stopColor={c} stopOpacity="0" /></linearGradient></defs>
+      <path d={d + ` L${W} ${h} L0 ${h} Z`} fill={`url(#sg${c.slice(1)})`} />
+      <path d={d} fill="none" stroke={c} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 0 5px ${c})` }} />
+    </svg>
+  );
+}
+function More({ go, D, m }) {
+  const now = new Date(), dom = now.getDate(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
+  const avg = D.tx.filter((t) => t.kind === 'expense').reduce((s, t) => s + +t.amount, 0) / Math.max(dom, 1);
+  const pts = [cash]; let bal = cash;
+  for (let d = dom + 1; d <= dim; d++) { bal -= avg; D.bills.forEach((b) => { if (Math.min(b.due_day, dim) === d) bal += b.is_income ? +b.amount : -b.amount; }); pts.push(bal); }
+  const end = pts[pts.length - 1];
+  const nb = upcoming(D.bills)[0];
+  const lim = D.budgets.reduce((s, b) => s + +b.monthly_limit, 0);
+  const used = D.budgets.reduce((s, b) => s + D.tx.filter((t) => t.kind === 'expense' && t.category_id === b.category_id).reduce((x, t) => x + +t.amount, 0), 0);
+  const pct = lim ? Math.min(1, used / lim) : 0;
+  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const nw = assets - owed;
+  const R = 26, C = 2 * Math.PI * R;
+  const T = (k, ic, t, c, i, w, body) => (
+    <button key={k} className={'bt' + (w ? ' w' : '')} style={{ '--c': c, '--i': i }} onClick={() => go('more', k)}>
+      <span className="bo">{ic}</span><b className="bn">{t}</b>{body}
+    </button>
+  );
   return (
     <>
-      <h1>More</h1><p className="mut" style={{ margin: '4px 0 16px' }}>{D.profile?.full_name}</p>
-      {items.map(([k, i, t, d]) => <button key={k} className="menu" onClick={() => go('more', k)}><span className="dot">{i}</span><span style={{ flex: 1 }}><b>{t}</b><br /><span className="mut">{d}</span></span>›</button>)}
-      <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => supabase.auth.signOut()}>Sign out</button>
+      <h1>More</h1><p className="mut" style={{ margin: '4px 0 14px' }}>{D.profile?.full_name}</p>
+      <div className="bento">
+        {T('forecast', '📈', 'Cash-Flow Forecast', '#5CF2C8', 0, true, <><span className="bs">Month-end {m(end)}</span><Spark pts={pts} c="#5CF2C8" /></>)}
+        {T('bills', '🔔', 'Bill Radar', '#FFC266', 1, false, <span className="bs">{nb ? `${nb.name} · ${inLabel(nb.inDays)}` : 'No bills due ✓'}</span>)}
+        {T('budgets', '🎛️', 'Budgets', '#B9A8FF', 2, false, <><svg className="bring" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r={R} fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="6" /><circle cx="32" cy="32" r={R} fill="none" stroke="#B9A8FF" strokeWidth="6" strokeLinecap="round" strokeDasharray={`${C * pct} ${C}`} transform="rotate(-90 32 32)" style={{ filter: 'drop-shadow(0 0 6px #B9A8FF)' }} /></svg><span className="bs">{lim ? Math.round(pct * 100) + '% used' : 'Set limits'}</span></>)}
+        {T('networth', '💎', 'Net Worth', '#6CC8FF', 3, true, <><span className={'bbig' + (nw < 0 ? ' neg' : '')}>{nw < 0 ? '−' : ''}{m(Math.abs(nw))}</span><span className="bs">Assets {kfmt(assets)} · Owed {kfmt(owed)}</span></>)}
+        {T('family', '👨‍👩‍👧', 'Family', '#FF7AB6', 4, false, <span className="bs">Combine with partner</span>)}
+        {T('zakat', '🌙', 'Zakat', '#FFD27A', 5, false, <span className="bs">Estimate and give</span>)}
+        {T('trips', '✈️', 'Trip Split', '#FF8A6B', 6, true, <span className="bs">Share trip costs with friends</span>)}
+        {T('lending', '🤝', 'Lending', '#7CF5D6', 7, false, <span className="bs">Lent and borrowed</span>)}
+        {T('privacy', '🔒', 'Privacy', '#9C8FF0', 8, false, <span className="bs">Hide balances</span>)}
+      </div>
+      <button className="btn ghost" style={{ marginTop: 14 }} onClick={() => supabase.auth.signOut()}>Sign out</button>
       <p className="mut" style={{ textAlign: 'center', marginTop: 14, fontSize: 12 }}>Version {process.env.NEXT_PUBLIC_BUILD}</p>
     </>
   );
