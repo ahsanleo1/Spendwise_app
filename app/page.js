@@ -11,7 +11,7 @@ const nextDue = (day) => { const t = todayStart(); const mk = (y, mo) => new Dat
 const upcoming = (bills) => bills.filter((b) => !b.is_income).map((b) => ({ ...b, inDays: nextDue(b.due_day) })).sort((a, b) => a.inDays - b.inDays);
 const inLabel = (n) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : 'in ' + n + ' days');
 const daysLeft = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1; };
-const ICONS = { Groceries: '🛒', Dining: '🍽️', Transport: '🚗', Bills: '🧾', Shopping: '🛍️', Health: '❤️', Education: '📚', Entertainment: '🎬', Salary: '💼', Business: '🏪', 'Other income': '➕' };
+const ICONS = { Groceries: '🛒', Dining: '🍽️', Transport: '🚗', Bills: '🧾', Shopping: '🛍️', Health: '❤️', Education: '📚', Entertainment: '🎬', Salary: '💼', Business: '🏪', 'Other income': '➕', 'House expenses': '🏠', Trips: '✈️', Subscriptions: '📱', 'Fees & tax': '🧾', 'Cash withdrawal': '🏧', 'Sent to people': '🤝', 'Family (Amen)': '💜', 'Gift (Amen)': '🎁' };
 
 export default function Page() {
   const [session, setSession] = useState(undefined);
@@ -312,7 +312,12 @@ function PillChart({ txAll }) {
 }
 
 function TxRow({ t, m }) {
-  const cn = t.categories?.name || 'Other';
+  const cn = t.kind === 'transfer' ? 'Transfer' : t.categories?.name || 'Other';
+  if (t.kind === 'transfer') return (
+    <div className="tx"><div className="dot">🔁</div>
+      <div style={{ flex: 1 }}><div style={{ fontWeight: 600 }}>{t.merchant || 'Transfer'}</div><div className="mut">Transfer · {t.occurred_on}</div></div>
+      <b className="mut">⇄ {m(t.amount).replace('PKR ', '')}</b></div>
+  );
   return (
     <div className="tx"><div className="dot">{ICONS[cn] || '💳'}</div>
       <div style={{ flex: 1 }}><div style={{ fontWeight: 600 }}>{t.merchant || cn}</div><div className="mut">{cn} · {t.occurred_on}</div></div>
@@ -323,27 +328,32 @@ function TxRow({ t, m }) {
 function Add({ D, uid, load, go, pop, preset, setPreset }) {
   const [kind, setKind] = useState(preset?.kind || 'expense');
   useEffect(() => { if (preset) setPreset(null); }, []); // eslint-disable-line
-  const [f, setF] = useState({ amount: '', category_id: preset?.category_id || '', account_id: '', merchant: '', occurred_on: ymd(new Date()) });
+  const [f, setF] = useState({ amount: '', category_id: preset?.category_id || '', account_id: '', to_account_id: '', merchant: '', occurred_on: ymd(new Date()) });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const cats = D.cats.filter((c) => c.kind === kind);
   async function save(e) {
     e.preventDefault(); setErr(''); setBusy(true);
+    if (kind === 'transfer' && (!f.account_id || f.account_id === f.to_account_id)) { setBusy(false); return setErr('Pick a From account, and a different To account.'); }
     const { error } = await supabase.from('transactions').insert({
-      user_id: uid, kind, amount: +f.amount, category_id: f.category_id || null, account_id: f.account_id || null,
-      merchant: f.merchant || null, occurred_on: f.occurred_on,
+      user_id: uid, kind, amount: +f.amount, category_id: kind === 'transfer' ? null : f.category_id || null, account_id: f.account_id || null,
+      to_account_id: kind === 'transfer' ? f.to_account_id || null : null, merchant: f.merchant || null, occurred_on: f.occurred_on,
     });
+    if (error) { setBusy(false); return setErr(error.message); }
+    const adj = async (id, delta) => { const a = D.accts.find((x) => x.id === id); if (a) await supabase.from('accounts').update({ balance: +a.balance + delta }).eq('id', id); };
+    if (f.account_id) await adj(f.account_id, kind === 'income' ? +f.amount : -f.amount);
+    if (kind === 'transfer' && f.to_account_id) await adj(f.to_account_id, +f.amount);
     setBusy(false);
-    if (error) return setErr(error.message);
-    await load(); go('home'); pop(kind === 'income' ? '💰' : '🧾', kind === 'income' ? 'Income added' : 'Expense saved', `PKR ${(+f.amount).toLocaleString('en-US')}${f.merchant ? ' · ' + f.merchant : ''}`);
+    await load(); go('home'); pop(kind === 'income' ? '💰' : kind === 'transfer' ? '🔁' : '🧾', kind === 'income' ? 'Income added' : kind === 'transfer' ? 'Transfer saved' : 'Expense saved', `PKR ${(+f.amount).toLocaleString('en-US')}${f.merchant ? ' · ' + f.merchant : ''}`);
   }
   return (
     <>
       <h1>Add entry</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Log money in or out.</p>
-      <div className="seg">{['expense', 'income'].map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'expense' ? 'Expense' : 'Income'}</button>)}</div>
+      <div className="seg">{['expense', 'income', 'transfer'].map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'expense' ? 'Expense' : k === 'income' ? 'Income' : 'Transfer'}</button>)}</div>
       <form onSubmit={save}>
         <input type="number" inputMode="decimal" min="1" step="any" placeholder="Amount (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required style={{ fontSize: 28, fontWeight: 700 }} />
-        <select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">Category</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-        <select value={f.account_id} onChange={(e) => setF({ ...f, account_id: e.target.value })}><option value="">Account</option>{D.accts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+        {kind !== 'transfer' && <select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">Category</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+        <select value={f.account_id} onChange={(e) => setF({ ...f, account_id: e.target.value })}><option value="">{kind === 'transfer' ? 'From account' : 'Account'}</option>{D.accts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+        {kind === 'transfer' && <select value={f.to_account_id} onChange={(e) => setF({ ...f, to_account_id: e.target.value })}><option value="">To account (leave empty for a credit card or outside)</option>{D.accts.filter((a) => a.id !== f.account_id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         <input placeholder="Merchant or note" value={f.merchant} onChange={(e) => setF({ ...f, merchant: e.target.value })} />
         <input type="date" value={f.occurred_on} onChange={(e) => setF({ ...f, occurred_on: e.target.value })} />
         {err && <div className="err">{err}</div>}
@@ -709,7 +719,7 @@ function Family({ D, uid, load, m, go }) {
   const ms = monthStart();
   const txs = fam ? D.tx.filter((t) => sharedIds.has(t.account_id)).concat(D.famTx.filter((t) => t.occurred_on >= ms)) : [];
   const spend = {}; let income = 0;
-  txs.forEach((t) => { if (t.kind === 'expense') spend[t.user_id] = (spend[t.user_id] || 0) + +t.amount; else income += +t.amount; });
+  txs.forEach((t) => { if (t.kind === 'expense') spend[t.user_id] = (spend[t.user_id] || 0) + +t.amount; else if (t.kind === 'income') income += +t.amount; });
   const totalSpend = Object.values(spend).reduce((s, v) => s + v, 0);
   const shared = fam ? D.goals.filter((g) => g.family_id === fam.id) : [];
   const famAssets = D.accts.filter((a) => a.shared_family_id && !a.is_liability).concat(D.famAccts.filter((a) => !a.is_liability)).reduce((s, a) => s + +a.balance, 0);
