@@ -70,7 +70,7 @@ function Main({ session }) {
   const uid = session.user.id;
   const [tab, setTab] = useState('home');
   const [sub, setSub] = useState(null);
-  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {}, trips: [], tripExp: [], pad: { packages: [], players: [], sessions: [], sp: [], pays: [], extras: [] } });
+  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {}, trips: [], tripExp: [], assets: [], rate: null, pad: { packages: [], players: [], sessions: [], sp: [], pays: [], extras: [] } });
   const [hide, setHide] = useState(false);
   const [toast, setToast] = useState(null);
   const [preset, setPreset] = useState(null);
@@ -80,7 +80,7 @@ function Main({ session }) {
   const pop = (icon, title, sub) => { setToast({ icon, title, sub, out: false, k: Date.now() }); setTimeout(() => setToast((t) => t && { ...t, out: true }), 2800); setTimeout(() => setToast(null), 3250); };
 
   const load = useCallback(async () => {
-    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te, pk, pp, ps, psp, pay, pex] = await Promise.all([
+    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te, pk, pp, ps, psp, pay, pex, as, rt] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
       supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(200)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('name'),
@@ -101,12 +101,14 @@ function Main({ session }) {
       supabase.from('padel_session_players').select('*'),
       supabase.from('padel_payments').select('*'),
       supabase.from('padel_session_extras').select('*'),
+      supabase.from('assets').select('*').order('created_at'),
+      getRate(),
     ]);
     const allTx = t.data || [];
     const ownTx = allTx.filter((x) => x.user_id === uid);
     const allAc = a.data || [];
     const names = {}; (pr.data || []).forEach((x) => { names[x.id] = x.full_name || 'Member'; });
-    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: te.data || [], pad: { packages: pk.data || [], players: pp.data || [], sessions: ps.data || [], sp: psp.data || [], pays: pay.data || [], extras: pex.data || [] } });
+    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: te.data || [], assets: as.data || [], rate: rt, pad: { packages: pk.data || [], players: pp.data || [], sessions: ps.data || [], sp: psp.data || [], pays: pay.data || [], extras: pex.data || [] } });
     if (p.data) setHide(!!p.data.privacy_mode);
   }, [uid]);
   useEffect(() => { load(); }, [load]);
@@ -119,7 +121,8 @@ function Main({ session }) {
   }, []);
 
   const m = (n) => (hide ? 'PKR ••••••' : fmt(n));
-  const ctx = { D, uid, load, m, hide, setHide, pop, preset, setPreset, go: (t, s = null) => { setTab(t); setSub(s); } };
+  const mu = (n) => (hide ? '$ ••••' : (n < 0 ? '−$' : '$') + Math.round(Math.abs(n)).toLocaleString('en-US'));
+  const ctx = { D, uid, load, m, mu, hide, setHide, pop, preset, setPreset, go: (t, s = null) => { setTab(t); setSub(s); } };
   const name = (D.profile?.full_name || 'there').split(' ')[0];
 
   let body;
@@ -212,7 +215,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const toPay = nextPay ? Math.max(1, Math.round((nextPay - t0) / 864e5)) : daysLeft();
   const ring = budget ? pct : Math.max(0, Math.min(100, ((30 - toPay) / 30) * 100));
   const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
-  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + goalAsset(D) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const net = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + goalAsset(D) + assetsTotal(D) - D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const skip = ['House expenses', 'Trips', 'Sent to people', 'Family (Amen)'];
   const since = daysAgo(13);
@@ -777,7 +780,7 @@ function More({ go, D, m }) {
   const lim = D.budgets.reduce((s, b) => s + +b.monthly_limit, 0);
   const used = D.budgets.reduce((s, b) => s + D.tx.filter((t) => t.kind === 'expense' && t.category_id === b.category_id).reduce((x, t) => x + +t.amount, 0), 0);
   const pct = lim ? Math.min(1, used / lim) : 0;
-  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + goalAsset(D);
+  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + goalAsset(D) + assetsTotal(D);
   const owed = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const nw = assets - owed;
   const R = 26, C = 2 * Math.PI * R;
@@ -895,10 +898,12 @@ function Budgets({ D, uid, load, m, go }) {
 }
 
 
-function NetWorth({ D, uid, load, m, go }) {
+function NetWorth({ D, uid, load, m, mu, go }) {
   const [f, setF] = useState({ name: '', kind: 'bank', balance: '', is_liability: false });
-  const gsav = goalAsset(D);
-  const assets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0) + gsav;
+  const [af, setAf] = useState({ name: '', kind: 'home', value: '', currency: 'PKR' }); const [usdView, setUsdView] = useState(false);
+  const gsav = goalAsset(D); const asav = assetsTotal(D); const rate = usdRate(D);
+  const accAssets = D.accts.filter((a) => !a.is_liability).reduce((s, a) => s + +a.balance, 0);
+  const assets = accAssets + gsav + asav;
   const liab = D.accts.filter((a) => a.is_liability).reduce((s, a) => s + +a.balance, 0);
   const net = assets - liab;
   useEffect(() => {
@@ -915,14 +920,41 @@ function NetWorth({ D, uid, load, m, go }) {
   const change = series.length > 1 ? net - series[0].v : 0;
   const byKind = {}; D.accts.filter((a) => !a.is_liability).forEach((a) => { byKind[a.kind] = (byKind[a.kind] || 0) + +a.balance; });
   if (gsav) byKind['goal savings'] = gsav;
+  (D.assets || []).forEach((a) => { byKind[a.kind] = (byKind[a.kind] || 0) + assetPkr(a, D); });
   const kinds = Object.entries(byKind).sort((a, b) => b[1] - a[1]);
   async function add(e) { e.preventDefault(); await supabase.from('accounts').insert({ user_id: uid, name: f.name, kind: f.kind, balance: +f.balance, is_liability: f.is_liability }); setF({ name: '', kind: 'bank', balance: '', is_liability: false }); load(); }
+  async function addAsset(e) { e.preventDefault(); await supabase.from('assets').insert({ user_id: uid, name: af.name.trim(), kind: af.kind, value: +af.value, currency: af.currency }); setAf({ name: '', kind: af.kind, value: '', currency: af.currency }); load(); }
+  async function editAsset(a) { const v = prompt(`New value for ${a.name} (${a.currency})`, a.value); if (v === null || isNaN(+v) || +v < 0) return; await supabase.from('assets').update({ value: +v, updated_at: new Date().toISOString() }).eq('id', a.id); load(); }
+  async function delAsset(a) { if (!confirm('Remove "' + a.name + '" from your net worth?')) return; await supabase.from('assets').delete().eq('id', a.id); load(); }
+  function myRate() { const v = prompt('Your USD rate in PKR (leave empty to use the live rate)', D.rate?.manual ? D.rate.rate : ''); if (v === null) return; try { if (v.trim() === '') localStorage.removeItem('usdrate_manual'); else if (+v > 50) localStorage.setItem('usdrate_manual', String(+v)); else return; } catch {} load(); }
   async function edit(a) { const v = prompt(`New balance for ${a.name}`, a.balance); if (v === null || isNaN(+v)) return; await supabase.from('accounts').update({ balance: +v }).eq('id', a.id); load(); }
   return (
     <>
       <Back go={go} /><h1>Net Worth</h1>
       <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total net worth</div><div className="big">{m(net)}</div>
-        <div className="row" style={{ fontSize: 13, opacity: .9 }}><span>Assets {m(assets)}</span><span>Liabilities {m(liab)}</span></div></div>
+        <div style={{ fontSize: 20, fontWeight: 300, marginTop: 2 }}>≈ {mu(net / rate)} <span style={{ fontSize: 12, opacity: .8 }}>USD</span></div>
+        <div className="row" style={{ fontSize: 13, opacity: .9, marginTop: 6 }}><span>Assets {m(assets)}</span><span>Liabilities {m(liab)}</span></div></div>
+      <div className="card">
+        <div className="row"><b>What I own in USD</b><button className="btn sm ghost" onClick={() => setUsdView(!usdView)}>{usdView ? 'Show PKR' : 'Show USD'}</button></div>
+        {[['🏦', 'Bank, cash & wallets', accAssets], ['🎯', 'Goal savings', gsav], ['🏠', 'Property, gold & investments', asav], ['📉', 'Liabilities', -liab]].map(([ic, l, v]) => <div key={l} className="row" style={{ marginTop: 10 }}><span>{ic} {l}</span><b className={v < 0 ? 'neg' : ''}>{usdView ? m(v) : mu(v / rate)}</b></div>)}
+        <div className="row" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.15)' }}><b>Net worth</b><b>{usdView ? m(net) : mu(net / rate)}</b></div>
+        <div className="mut" style={{ marginTop: 10, fontSize: 12 }}>1 USD = Rs {rate.toFixed(2)} · {D.rate?.manual ? 'your own rate' : D.rate?.fallback ? 'estimate, could not fetch live rate' : D.rate?.stale ? 'last saved rate' : 'live rate, ' + (D.rate?.asof || 'today')} · <span style={{ textDecoration: 'underline', cursor: 'pointer' }} onClick={myRate}>set my rate</span><br />Rates by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>ExchangeRate-API</a></div>
+      </div>
+      <h2>My assets</h2>
+      {(D.assets || []).length === 0 && <p className="empty">Add your home, plot, gold, investments or savings below.</p>}
+      {(D.assets || []).map((a) => <div key={a.id} className="tx"><div className="dot">{(AKIND[a.kind] || AKIND.other)[0]}</div>
+        <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{(AKIND[a.kind] || AKIND.other)[1]} · ≈ {mu(assetPkr(a, D) / rate)}</div></div>
+        <div style={{ textAlign: 'right' }}><b>{a.currency === 'USD' ? mu(a.value) : m(a.value)}</b><div><span className="mut" style={{ cursor: 'pointer' }} onClick={() => editAsset(a)}>✎</span> <span className="mut" style={{ cursor: 'pointer', marginLeft: 8 }} onClick={() => delAsset(a)}>✕</span></div></div></div>)}
+      {D.goals.filter((g) => g.in_networth !== false && +g.saved > 0 && (!g.user_id || g.user_id === D.profile?.id)).map((g) => <div key={g.id} className="tx"><div className="dot">{g.icon || '🎯'}</div><div style={{ flex: 1 }}><b>{g.name}</b><div className="mut">From Goals · ≈ {mu(+g.saved / rate)}</div></div><b>{m(g.saved)}</b></div>)}
+      <form onSubmit={addAsset} className="card">
+        <b>Add an asset</b>
+        <input style={{ marginTop: 10 }} placeholder="Name, e.g. House Lahore, 5 marla plot, Gold 10 tola" value={af.name} onChange={(e) => setAf({ ...af, name: e.target.value })} required />
+        <select value={af.kind} onChange={(e) => setAf({ ...af, kind: e.target.value })}>{Object.entries(AKIND).map(([k, [ic, l]]) => <option key={k} value={k}>{ic} {l}</option>)}</select>
+        <div className="seg">{['PKR', 'USD'].map((c) => <button type="button" key={c} className={af.currency === c ? 'on' : ''} onClick={() => setAf({ ...af, currency: c })}>{c}</button>)}</div>
+        <input type="number" inputMode="decimal" min="0" step="any" placeholder={`Current value (${af.currency})`} value={af.value} onChange={(e) => setAf({ ...af, value: e.target.value })} required />
+        {+af.value > 0 && <p className="mut" style={{ marginBottom: 8 }}>{af.currency === 'USD' ? `≈ Rs ${Math.round(af.value * rate).toLocaleString('en-US')}` : `≈ ${mu(af.value / rate)}`} at today's rate</p>}
+        <button className="btn">Add asset</button>
+      </form>
       <div className="card">
         <div className="row"><b>Trend</b>{series.length > 1 && <span className={'pill'} style={change < 0 ? { background: '#FDECEC', color: 'var(--r)' } : {}}>{change >= 0 ? '+' : '−'}{m(Math.abs(change))}</span>}</div>
         {series.length > 1
@@ -934,9 +966,9 @@ function NetWorth({ D, uid, load, m, go }) {
           <div className="bar" style={{ marginTop: 6 }}><i style={{ width: (v / assets) * 100 + '%' }} /></div></div>))}</div>}
       {D.accts.map((a) => <div key={a.id} className="tx" onClick={() => edit(a)} style={{ cursor: 'pointer' }}><div className="dot">{a.is_liability ? '📉' : '💰'}</div>
         <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{a.kind}{a.is_liability ? ' · liability' : ''} · tap to edit</div></div><b className={a.is_liability ? 'neg' : ''}>{m(a.balance)}</b></div>)}
-      <h2>Add account or asset</h2>
+      <h2>Add account or loan</h2>
       <form onSubmit={add}><input placeholder="Name (e.g. Meezan Bank, Gold, Car loan)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
-        <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{['bank', 'cash', 'wallet', 'card', 'gold', 'investment', 'property', 'loan'].map((k) => <option key={k}>{k}</option>)}</select>
+        <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{['bank', 'cash', 'wallet', 'card', 'loan'].map((k) => <option key={k}>{k}</option>)}</select>
         <input type="number" placeholder="Balance / value (PKR)" value={f.balance} onChange={(e) => setF({ ...f, balance: e.target.value })} required />
         <label className="mut" style={{ display: 'block', marginBottom: 10 }}><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={f.is_liability} onChange={(e) => setF({ ...f, is_liability: e.target.checked })} />This is a liability (money I owe)</label>
         <button className="btn">Add</button></form>
@@ -1064,6 +1096,21 @@ function tripBalances(members, exps, splits, pays, cps) {
   return { b, moves };
 }
 
+async function getRate() {
+  try { const mn = +localStorage.getItem('usdrate_manual'); if (mn > 50) return { rate: mn, manual: true, asof: ymd(new Date()) }; } catch {}
+  try { const c = JSON.parse(localStorage.getItem('usdrate') || 'null'); if (c && Date.now() - c.t < 6 * 36e5) return c; } catch {}
+  const srcs = [
+    async () => (await (await fetch('https://open.er-api.com/v6/latest/USD')).json()).rates.PKR,
+    async () => (await (await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json')).json()).usd.pkr,
+  ];
+  for (const f of srcs) { try { const r = +(await f()); if (r > 50) { const o = { rate: r, t: Date.now(), asof: ymd(new Date()) }; try { localStorage.setItem('usdrate', JSON.stringify(o)); } catch {} return o; } } catch {} }
+  try { const c = JSON.parse(localStorage.getItem('usdrate') || 'null'); if (c) return { ...c, stale: true }; } catch {}
+  return { rate: 280, asof: null, stale: true, fallback: true };
+}
+const usdRate = (D) => D.rate?.rate || 280;
+const assetPkr = (a, D) => +a.value * (a.currency === 'USD' ? usdRate(D) : 1);
+const assetsTotal = (D) => (D.assets || []).reduce((t, a) => t + assetPkr(a, D), 0);
+const AKIND = { home: ['🏠', 'Home'], plot: ['📐', 'Plot'], property: ['🏢', 'Property'], gold: ['🪙', 'Gold'], investment: ['📈', 'Investment'], savings: ['💵', 'Savings'], other: ['📦', 'Other'] };
 const goalAsset = (D) => D.goals.filter((g) => g.in_networth !== false && (!g.user_id || g.user_id === D.profile?.id)).reduce((t, g) => t + +g.saved, 0);
 
 function padelCalc(pk, pl, ss, sp, py, ex = []) {
