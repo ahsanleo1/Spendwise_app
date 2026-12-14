@@ -1144,7 +1144,7 @@ function padelCalc(pk, pl, ss, sp, py, ex = []) {
   return { rate, P, rows, used: r2(used), left, payer, toCollect, moves, done: left <= 0 };
 }
 
-function Padel({ D, uid, m, go, preset, setPreset }) {
+function Padel({ D, uid, m, go, preset, setPreset, load }) {
   const me = (D.profile?.full_name || 'Me').split(' ')[0];
   const blank = { name: '', amount: '', hours: '', payer: me, others: '', paid_on: ymd(new Date()) };
   const [list, setList] = useState([]); const [ready, setReady] = useState(false); const [cur, setCur] = useState(null);
@@ -1161,9 +1161,9 @@ function Padel({ D, uid, m, go, preset, setPreset }) {
     const others = f.others.split(',').map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== payer.toLowerCase());
     const { error: e2 } = await supabase.from('padel_players').insert([payer, ...others].map((n, i) => ({ package_id: data.id, name: n, is_payer: i === 0 })));
     setBusy(false); if (e2) return setErr(e2.message);
-    setF(blank); await L(); setCur(data);
+    setF(blank); await L(); load(); setCur(data);
   }
-  if (cur) return <PadelDetail pk={cur} tab0={t0} add0={add0} m={m} back={() => { setCur(null); L(); }} />;
+  if (cur) return <PadelDetail pk={cur} tab0={t0} add0={add0} m={m} load={load} back={() => { setCur(null); L(); load(); }} />;
   return (
     <>
       <Back go={go} /><h1>Padel Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>One person pays the monthly package upfront. Each session is split only between the players who played.</p>
@@ -1187,7 +1187,7 @@ function Padel({ D, uid, m, go, preset, setPreset }) {
   );
 }
 
-function PadelDetail({ pk, tab0, add0, m, back }) {
+function PadelDetail({ pk, tab0, add0, m, back, load }) {
   const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ from: '', to: '', amt: '' });
@@ -1201,18 +1201,19 @@ function PadelDetail({ pk, tab0, add0, m, back }) {
     ]);
     setPl(a.data || []); setSs(b.data || []); setSp(c.data || []); setPy(d.data || []); setEx(e5.data || []);
   }, [pk.id]);
+  const R = async () => { await L(); if (load) await load(); };
   useEffect(() => { L(); }, [L]);
   const C = padelCalc(pk, pl, ss, sp, py, ex);
   const nameOf = (id) => pl.find((x) => x.id === id)?.name || '?';
   const cleared = C.done && C.toCollect <= 0.5;
-  async function addPl(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('padel_players').insert({ package_id: pk.id, name: nm.trim() }); setNm(''); L(); }
-  async function renPl(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('padel_players').update({ name: v.trim() }).eq('id', x.id); L(); }
-  async function delPl(x) { if (!confirm('Remove ' + x.name + '? Their sessions and payments are removed too.')) return; await supabase.from('padel_players').delete().eq('id', x.id); L(); }
-  async function delSes(x) { if (!confirm('Delete this session? Those hours go back to the package.')) return; await supabase.from('padel_sessions').delete().eq('id', x.id); L(); }
-  async function payMove(from, to, amt) { if (!(amt > 0) || !from || !to || from === to) return; await supabase.from('padel_payments').insert({ package_id: pk.id, player_id: from, to_player_id: to, amount: amt }); setPf({ from: '', to: '', amt: '' }); L(); }
-  async function addExtra(e, ses) { e.preventDefault(); const by = xf.by || ses.ids[0]; if (!xf.title.trim() || !(+xf.amount > 0) || !by) return; await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: ses.s.id, title: xf.title.trim(), amount: +xf.amount, paid_by: by }); setExFor(null); setXf({ title: 'Drinks', amount: '', by: '' }); L(); }
-  async function delEx(x) { if (!confirm('Remove "' + x.title + '"?')) return; await supabase.from('padel_session_extras').delete().eq('id', x.id); L(); }
-  async function delPay(x) { if (!confirm('Remove this payment?')) return; await supabase.from('padel_payments').delete().eq('id', x.id); L(); }
+  async function addPl(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('padel_players').insert({ package_id: pk.id, name: nm.trim() }); setNm(''); R(); }
+  async function renPl(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('padel_players').update({ name: v.trim() }).eq('id', x.id); R(); }
+  async function delPl(x) { if (!confirm('Remove ' + x.name + '? Their sessions and payments are removed too.')) return; await supabase.from('padel_players').delete().eq('id', x.id); R(); }
+  async function delSes(x) { if (!confirm('Delete this session? Those hours go back to the package.')) return; await supabase.from('padel_sessions').delete().eq('id', x.id); R(); }
+  async function payMove(from, to, amt) { if (!(amt > 0) || !from || !to || from === to) return; await supabase.from('padel_payments').insert({ package_id: pk.id, player_id: from, to_player_id: to, amount: amt }); setPf({ from: '', to: '', amt: '' }); R(); }
+  async function addExtra(e, ses) { e.preventDefault(); const by = xf.by || ses.ids[0]; if (!xf.title.trim() || !(+xf.amount > 0) || !by) return; await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: ses.s.id, title: xf.title.trim(), amount: +xf.amount, paid_by: by }); setExFor(null); setXf({ title: 'Drinks', amount: '', by: '' }); R(); }
+  async function delEx(x) { if (!confirm('Remove "' + x.title + '"?')) return; await supabase.from('padel_session_extras').delete().eq('id', x.id); R(); }
+  async function delPay(x) { if (!confirm('Remove this payment?')) return; await supabase.from('padel_payments').delete().eq('id', x.id); R(); }
   async function delPk() { if (!confirm('Delete the whole package "' + pk.name + '" with all sessions and payments? This cannot be undone.')) return; await supabase.from('padel_packages').delete().eq('id', pk.id); back(); }
   return (
     <>
@@ -1230,11 +1231,11 @@ function PadelDetail({ pk, tab0, add0, m, back }) {
       {tab === 'ses' && (<>
         {C.done && <div className="card"><b>All {+pk.total_hours} hours are used 🎉</b><div className="mut" style={{ marginTop: 4 }}>This package is full. Collect the balances in Who owes. Start a new package for the next month.</div></div>}
         {!C.done && !adding && <button className="btn" onClick={() => setAdding(true)} disabled={pl.length < 1}>+ Add session</button>}
-        {adding && <PadelSession pk={pk} pl={pl} rate={C.rate} left={C.left} done={() => { setAdding(false); L(); }} cancel={() => setAdding(false)} />}
+        {adding && <PadelSession pk={pk} pl={pl} rate={C.rate} left={C.left} done={() => { setAdding(false); R(); }} cancel={() => setAdding(false)} />}
         <h2>Sessions played</h2>
         {C.rows.length === 0 && <p className="empty">No sessions yet.</p>}
         {C.rows.map(({ s, ids, cost, each, exs, xt, eachX }) => editing === s.id ? (
-          <PadelSession key={s.id} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} done={() => { setEditing(null); L(); }} cancel={() => setEditing(null)} />
+          <PadelSession key={s.id} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} done={() => { setEditing(null); R(); }} cancel={() => setEditing(null)} />
         ) : (
           <div key={s.id} className="card">
             <div className="row"><div><b>{s.played_on}</b><div className="mut">{+s.hours} hrs · {ids.length} players</div></div><div style={{ textAlign: 'right' }}><b>{m(cost + xt)}</b><div className="mut">{m(each + eachX)} each</div></div></div>
