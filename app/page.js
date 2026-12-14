@@ -453,7 +453,7 @@ function CatRing({ cats, idx, setIdx }) {
         const th = (Math.min(ao, 2) * 42 * Math.PI / 180) * Math.sign(o), cs = Math.cos(th), hid = ao > 2;
         return (
           <div key={c.id} className={'cchip' + (o === 0 ? ' on' : '')}
-            style={{ transform: `translate(calc(-50% + ${Math.sin(th) * 100}px),${-(1 - cs) * 20}px) scale(${0.78 + 0.22 * cs}${o === 0 ? ' ' : ''})`, zIndex: Math.round(5 + cs * 5), filter: `brightness(${0.6 + 0.4 * cs})`, opacity: hid ? 0 : 1, pointerEvents: hid ? 'none' : 'auto' }}
+            style={{ transform: `translate(calc(-50% + ${Math.sin(th) * 84}px),${-(1 - cs) * 20}px) scale(${0.78 + 0.22 * cs}${o === 0 ? ' ' : ''})`, zIndex: Math.round(5 + cs * 5), filter: `brightness(${0.6 + 0.4 * cs})`, opacity: hid ? 0 : 1, pointerEvents: hid ? 'none' : 'auto' }}
             onClick={() => { if (!sw.s.current.sw && o !== 0) setIdx(i); }}>
             <span>{ICONS[c.name] || '💳'}</span><span className="ct">{c.name}</span>
           </div>
