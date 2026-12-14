@@ -927,6 +927,8 @@ function NetWorth({ D, uid, load, m, mu, go }) {
   async function editAsset(a) { const v = prompt(`New value for ${a.name} (${a.currency})`, a.value); if (v === null || isNaN(+v) || +v < 0) return; await supabase.from('assets').update({ value: +v, updated_at: new Date().toISOString() }).eq('id', a.id); load(); }
   async function delAsset(a) { if (!confirm('Remove "' + a.name + '" from your net worth?')) return; await supabase.from('assets').delete().eq('id', a.id); load(); }
   function myRate() { const v = prompt('Your USD rate in PKR (leave empty to use the live rate)', D.rate?.manual ? D.rate.rate : ''); if (v === null) return; try { if (v.trim() === '') localStorage.removeItem('usdrate_manual'); else if (+v > 50) localStorage.setItem('usdrate_manual', String(+v)); else return; } catch {} load(); }
+  async function delAcct(a) { if (!confirm('Delete "' + a.name + '"? Its past transactions stay in your history but will no longer be linked to this account.')) return; const { error } = await supabase.from('accounts').delete().eq('id', a.id); if (error) alert(error.message); load(); }
+  async function unGoal(g) { if (!confirm('Stop counting "' + g.name + '" in net worth? The goal itself stays.')) return; await supabase.from('goals').update({ in_networth: false }).eq('id', g.id); load(); }
   async function edit(a) { const v = prompt(`New balance for ${a.name}`, a.balance); if (v === null || isNaN(+v)) return; await supabase.from('accounts').update({ balance: +v }).eq('id', a.id); load(); }
   return (
     <>
@@ -945,7 +947,7 @@ function NetWorth({ D, uid, load, m, mu, go }) {
       {(D.assets || []).map((a) => <div key={a.id} className="tx"><div className="dot">{(AKIND[a.kind] || AKIND.other)[0]}</div>
         <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{(AKIND[a.kind] || AKIND.other)[1]} · ≈ {mu(assetPkr(a, D) / rate)}</div></div>
         <div style={{ textAlign: 'right' }}><b>{a.currency === 'USD' ? mu(a.value) : m(a.value)}</b><div className="row" style={{ gap: 6, marginTop: 6, justifyContent: 'flex-end' }}><button type="button" className="btn sm ghost" onClick={() => editAsset(a)}>✎ Edit</button><button type="button" className="btn sm ghost" onClick={() => delAsset(a)}>🗑 Delete</button></div></div></div>)}
-      {D.goals.filter((g) => g.in_networth !== false && +g.saved > 0 && (!g.user_id || g.user_id === D.profile?.id)).map((g) => <div key={g.id} className="tx"><div className="dot">{g.icon || '🎯'}</div><div style={{ flex: 1 }}><b>{g.name}</b><div className="mut">From Goals · ≈ {mu(+g.saved / rate)}</div></div><b>{m(g.saved)}</b></div>)}
+      {D.goals.filter((g) => g.in_networth !== false && +g.saved > 0 && (!g.user_id || g.user_id === D.profile?.id)).map((g) => <div key={g.id} className="tx"><div className="dot">{g.icon || '🎯'}</div><div style={{ flex: 1 }}><b>{g.name}</b><div className="mut">From Goals · ≈ {mu(+g.saved / rate)}</div></div><div style={{ textAlign: 'right' }}><b>{m(g.saved)}</b><div className="row" style={{ marginTop: 6, justifyContent: 'flex-end' }}><button type="button" className="btn sm ghost" onClick={() => unGoal(g)}>Remove</button></div></div></div>)}
       <form onSubmit={addAsset} className="card">
         <b>Add an asset</b>
         <input style={{ marginTop: 10 }} placeholder="Name, e.g. House Lahore, 5 marla plot, Gold 10 tola" value={af.name} onChange={(e) => setAf({ ...af, name: e.target.value })} required />
@@ -964,8 +966,10 @@ function NetWorth({ D, uid, load, m, mu, go }) {
       {kinds.length > 0 && <div className="card"><b>Where your assets are</b>{kinds.map(([k, v]) => (
         <div key={k} style={{ marginTop: 12 }}><div className="row"><span style={{ textTransform: 'capitalize' }}>{k}</span><span className="mut">{m(v)}</span></div>
           <div className="bar" style={{ marginTop: 6 }}><i style={{ width: (v / assets) * 100 + '%' }} /></div></div>))}</div>}
-      {D.accts.map((a) => <div key={a.id} className="tx" onClick={() => edit(a)} style={{ cursor: 'pointer' }}><div className="dot">{a.is_liability ? '📉' : '💰'}</div>
-        <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{a.kind}{a.is_liability ? ' · liability' : ''} · tap to edit</div></div><b className={a.is_liability ? 'neg' : ''}>{m(a.balance)}</b></div>)}
+      <h2>Accounts</h2>
+      {D.accts.map((a) => <div key={a.id} className="tx"><div className="dot">{a.is_liability ? '📉' : '💰'}</div>
+        <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{a.kind}{a.is_liability ? ' · liability' : ''}</div></div>
+        <div style={{ textAlign: 'right' }}><b className={a.is_liability ? 'neg' : ''}>{m(a.balance)}</b><div className="row" style={{ gap: 6, marginTop: 6, justifyContent: 'flex-end' }}><button type="button" className="btn sm ghost" onClick={() => edit(a)}>✎ Edit</button><button type="button" className="btn sm ghost" onClick={() => delAcct(a)}>🗑 Delete</button></div></div></div>)}
       <h2>Add account or loan</h2>
       <form onSubmit={add}><input placeholder="Name (e.g. Meezan Bank, Gold, Car loan)" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
         <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>{['bank', 'cash', 'wallet', 'card', 'loan'].map((k) => <option key={k}>{k}</option>)}</select>
