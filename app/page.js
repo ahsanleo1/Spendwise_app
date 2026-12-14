@@ -74,6 +74,8 @@ function Main({ session }) {
   const [hide, setHide] = useState(false);
   const [toast, setToast] = useState(null);
   const [preset, setPreset] = useState(null);
+  const [fan, setFan] = useState(false);
+  const scanRef = useRef(null);
   const [open, setOpen] = useState(false);
   const pop = (icon, title, sub) => { setToast({ icon, title, sub, out: false, k: Date.now() }); setTimeout(() => setToast((t) => t && { ...t, out: true }), 2800); setTimeout(() => setToast(null), 3250); };
 
@@ -147,9 +149,21 @@ function Main({ session }) {
         {!toast.out && CONF.map((c, n) => <span key={n} className="conf" style={{ '--x': `${(n - 2.5) * 46}px`, '--y': `${60 + (n % 3) * 26}px`, animationDelay: `${n * 40}ms` }}>{c}</span>)}
       </>)}
       {body}
+      <div className={'fanbg' + (fan ? ' on' : '')} onClick={() => setFan(false)} />
+      <input ref={scanRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; setFan(false); if (f) { setPreset({ kind: 'expense', scanFile: f }); setTab('add'); setSub(null); } }} />
+      <div className={'fan' + (fan ? ' on' : '')}>
+        {[['💸', 'Expense', '#FF7A80', -128, -128, () => { setPreset({ kind: 'expense' }); setTab('add'); setSub(null); }],
+          ['💰', 'Income', '#5CF2C8', -48, -190, () => { setPreset({ kind: 'income' }); setTab('add'); setSub(null); }],
+          ['🔁', 'Transfer', '#FFC266', 48, -190, () => { setPreset({ kind: 'transfer' }); setTab('add'); setSub(null); }],
+          ['📷', 'Scan', '#B9A8FF', 128, -128, () => { scanRef.current && scanRef.current.click(); }]].map(([e, t, c, x, y, fn], n) => (
+          <button key={t} className="petal" style={{ '--x': x + 'px', '--y': y + 'px', '--c': c, '--d': (fan ? n * 55 : (3 - n) * 35) + 'ms' }} onClick={() => { if (t !== 'Scan') setFan(false); fn(); }}>
+            <span className="pi">{e}</span><span className="pt">{t}</span>
+          </button>
+        ))}
+      </div>
       <div className="nav">
         {T.map(([k, i, l]) => (
-          <button key={k} className={(tab === k ? 'on' : '') + (k === 'add' ? ' orb' : '')} onClick={() => { setTab(k); setSub(null); }}><span className="ic">{k === 'add' ? '+' : i}</span><span className="t">{l}</span></button>
+          <button key={k} className={(tab === k ? 'on' : '') + (k === 'add' ? ' orb' + (fan ? ' open' : '') : '')} onClick={() => { if (k === 'add') { setFan(!fan); return; } setFan(false); setTab(k); setSub(null); }}><span className="ic">{k === 'add' ? '+' : i}</span><span className="t">{l}</span></button>
         ))}
       </div>
     </div>
@@ -393,13 +407,15 @@ async function shrink(file) {
 
 function Add({ D, uid, load, go, pop, preset, setPreset }) {
   const [kind, setKind] = useState(preset?.kind || 'expense');
+  const pf = useRef(preset?.scanFile || null);
   useEffect(() => { if (preset) setPreset(null); }, []); // eslint-disable-line
+  useEffect(() => { if (pf.current) { const fl = pf.current; pf.current = null; runScan(fl); } }, []); // eslint-disable-line
   const [f, setF] = useState({ amount: '', category_id: preset?.category_id || '', account_id: '', to_account_id: '', merchant: '', occurred_on: ymd(new Date()) });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [scan, setScan] = useState(''); const [pv, setPv] = useState('');
   const cats = D.cats.filter((c) => c.kind === kind);
-  async function onFile(e) {
-    const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  function onFile(e) { const file = e.target.files?.[0]; e.target.value = ''; if (file) runScan(file); }
+  async function runScan(file) {
     setErr(''); setScan('Reading image…'); setPv(URL.createObjectURL(file));
     try {
       const cv = await shrink(file);
