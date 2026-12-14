@@ -944,7 +944,7 @@ function NetWorth({ D, uid, load, m, mu, go }) {
       {(D.assets || []).length === 0 && <p className="empty">Add your home, plot, gold, investments or savings below.</p>}
       {(D.assets || []).map((a) => <div key={a.id} className="tx"><div className="dot">{(AKIND[a.kind] || AKIND.other)[0]}</div>
         <div style={{ flex: 1 }}><b>{a.name}</b><div className="mut">{(AKIND[a.kind] || AKIND.other)[1]} · ≈ {mu(assetPkr(a, D) / rate)}</div></div>
-        <div style={{ textAlign: 'right' }}><b>{a.currency === 'USD' ? mu(a.value) : m(a.value)}</b><div><span className="mut" style={{ cursor: 'pointer' }} onClick={() => editAsset(a)}>✎</span> <span className="mut" style={{ cursor: 'pointer', marginLeft: 8 }} onClick={() => delAsset(a)}>✕</span></div></div></div>)}
+        <div style={{ textAlign: 'right' }}><b>{a.currency === 'USD' ? mu(a.value) : m(a.value)}</b><div className="row" style={{ gap: 6, marginTop: 6, justifyContent: 'flex-end' }}><button type="button" className="btn sm ghost" onClick={() => editAsset(a)}>✎ Edit</button><button type="button" className="btn sm ghost" onClick={() => delAsset(a)}>🗑 Delete</button></div></div></div>)}
       {D.goals.filter((g) => g.in_networth !== false && +g.saved > 0 && (!g.user_id || g.user_id === D.profile?.id)).map((g) => <div key={g.id} className="tx"><div className="dot">{g.icon || '🎯'}</div><div style={{ flex: 1 }}><b>{g.name}</b><div className="mut">From Goals · ≈ {mu(+g.saved / rate)}</div></div><b>{m(g.saved)}</b></div>)}
       <form onSubmit={addAsset} className="card">
         <b>Add an asset</b>
