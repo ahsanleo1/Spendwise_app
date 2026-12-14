@@ -70,7 +70,7 @@ function Main({ session }) {
   const uid = session.user.id;
   const [tab, setTab] = useState('home');
   const [sub, setSub] = useState(null);
-  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {}, trips: [], tripExp: [] });
+  const [D, setD] = useState({ profile: null, tx: [], txAll: [], famTx: [], cats: [], accts: [], famAccts: [], budgets: [], goals: [], loans: [], sad: [], fams: [], bills: [], snaps: [], names: {}, trips: [], tripExp: [], pad: { packages: [], players: [], sessions: [], sp: [], pays: [] } });
   const [hide, setHide] = useState(false);
   const [toast, setToast] = useState(null);
   const [preset, setPreset] = useState(null);
@@ -80,7 +80,7 @@ function Main({ session }) {
   const pop = (icon, title, sub) => { setToast({ icon, title, sub, out: false, k: Date.now() }); setTimeout(() => setToast((t) => t && { ...t, out: true }), 2800); setTimeout(() => setToast(null), 3250); };
 
   const load = useCallback(async () => {
-    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te] = await Promise.all([
+    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te, pk, pp, ps, psp, pay] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
       supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(200)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('name'),
@@ -95,12 +95,17 @@ function Main({ session }) {
       supabase.from('profiles').select('id, full_name'),
       supabase.from('trips').select('id, name, created_at').order('created_at', { ascending: false }),
       supabase.from('trip_expenses').select('trip_id, amount'),
+      supabase.from('padel_packages').select('*').order('created_at', { ascending: false }),
+      supabase.from('padel_players').select('*').order('created_at'),
+      supabase.from('padel_sessions').select('*'),
+      supabase.from('padel_session_players').select('*'),
+      supabase.from('padel_payments').select('*'),
     ]);
     const allTx = t.data || [];
     const ownTx = allTx.filter((x) => x.user_id === uid);
     const allAc = a.data || [];
     const names = {}; (pr.data || []).forEach((x) => { names[x.id] = x.full_name || 'Member'; });
-    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: te.data || [] });
+    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: te.data || [], pad: { packages: pk.data || [], players: pp.data || [], sessions: ps.data || [], sp: psp.data || [], pays: pay.data || [] } });
     if (p.data) setHide(!!p.data.privacy_mode);
   }, [uid]);
   useEffect(() => { load(); }, [load]);
@@ -231,6 +236,8 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const quick = D.cats.filter((c) => c.kind === 'expense').sort((a, b) => (pri.indexOf(a.name) < 0 ? 99 : pri.indexOf(a.name)) - (pri.indexOf(b.name) < 0 ? 99 : pri.indexOf(b.name))).slice(0, 7);
   const nb = upcoming(D.bills)[0];
   const trip = D.trips[0]; const tripTotal = trip ? D.tripExp.filter((e) => e.trip_id === trip.id).reduce((s, e) => s + +e.amount, 0) : 0;
+  const pk = D.pad.packages[0]; const inPk = (a) => a.filter((x) => x.package_id === pk?.id);
+  const PC = pk ? padelCalc(pk, inPk(D.pad.players), inPk(D.pad.sessions), inPk(D.pad.sp), inPk(D.pad.pays)) : null;
   const gp = D.goals.length ? D.goals.reduce((s, g) => s + Math.min(1, +g.saved / (+g.target || 1)), 0) / D.goals.length * 100 : 0;
   const lent = D.loans.filter((l) => l.direction === 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
   const borrowed = D.loans.filter((l) => l.direction !== 'lent').reduce((s, l) => s + (+l.amount - +l.repaid), 0);
@@ -244,6 +251,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
     { k: 'goal', ic: '🎯', v: D.goals.length ? Math.round(gp) + '%' : 'New', n: 'Goals', x: 90, y: 214, c: '#B9A8FF' },
     { k: 'fc', ic: '📈', v: kf(cash), n: 'Cash now', x: 24, y: 346, c: '#FF7AB6' },
     { k: 'nw', ic: '💎', v: kf(net), n: 'Net worth', x: 76, y: 350, c: '#6FD3FF' },
+    { k: 'pad', ic: '🎾', v: PC ? PC.left + 'h' : 'Start', n: PC ? (PC.toCollect > 0.5 ? 'Collect ' + kf(PC.toCollect) : 'Padel left') : 'Padel Split', x: 50, y: 30, c: '#C6F25C' },
   ];
   const tiles = [
     { k: 'bills', ic: '🔔', t: 'Bill Radar', big: nb ? nb.name : 'No bills yet', sub: nb ? `${inLabel(nb.inDays)} · ${m(nb.amount)}` : 'Tap to add one', on: () => go('more', 'bills'), warn: urgent, wide: urgent },
@@ -251,6 +259,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
     { k: 'bud', ic: '🎛️', t: 'Budgets', ring: pct, big: budget ? Math.round(pct) + '% used' : 'Set limits', sub: budget ? `${m(left)} left` : 'Per category', on: () => go('more', 'budgets') },
     { k: 'fc', ic: '📈', t: 'Forecast', big: m(cash), sub: 'Cash now · see where it heads', on: () => go('more', 'forecast') },
     { k: 'nw', ic: '💎', t: 'Net Worth', big: m(net), sub: 'Assets minus debts', on: () => go('more', 'networth') },
+    { k: 'pad', ic: '🎾', t: 'Padel Split', big: PC ? PC.left + ' hrs left' : 'Start a package', sub: PC ? (PC.toCollect > 0.5 ? m(PC.toCollect) + ' to collect' : 'All cleared ✓') : 'Split by hours played', on: () => go('more', 'padel') },
     { k: 'goal', ic: '🎯', t: 'Goals', ring: gp, big: D.goals.length ? Math.round(gp) + '%' : 'No goals', sub: D.goals.length ? `${D.goals.length} active` : 'Create one', on: () => go('goals') },
     { k: 'loan', ic: '🤝', t: 'Lending', big: m(Math.abs(lent - borrowed)), sub: lent >= borrowed ? 'Owed to you' : 'You owe', on: () => go('more', 'lending') },
     { k: 'zak', ic: '🌙', t: 'Zakat', big: m(Math.max(net, 0) * 0.025), sub: 'Estimated 2.5%', on: () => go('more', 'zakat') },
@@ -260,6 +269,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const acts = {
     bills: [['➕', 'Add bill', () => go('more', 'bills')], ['💸', 'Expense', exp], ['📈', 'Forecast', () => go('more', 'forecast')]],
     trip: [['➕', 'Expense', () => { setPreset({ trip: true, tab: 'exp' }); go('more', 'trips'); }], ['⚖️', 'Settle up', () => { setPreset({ trip: true, tab: 'bal' }); go('more', 'trips'); }], ['👥', 'People', () => { setPreset({ trip: true, tab: 'mem' }); go('more', 'trips'); }]],
+    pad: [['➕', 'Session', () => { setPreset({ padel: true, tab: 'ses', add: true }); go('more', 'padel'); }], ['⚖️', 'Who owes', () => { setPreset({ padel: true, tab: 'bal' }); go('more', 'padel'); }], ['👥', 'Players', () => { setPreset({ padel: true, tab: 'pl' }); go('more', 'padel'); }]],
     bud: [['🎛️', 'Set limits', () => go('more', 'budgets')], ['💸', 'Expense', exp], ['📈', 'Forecast', () => go('more', 'forecast')]],
     fc: [['🔔', 'Bills', () => go('more', 'bills')], ['💸', 'Expense', exp], ['💎', 'Net worth', () => go('more', 'networth')]],
     nw: [['💎', 'Accounts', () => go('more', 'networth')], ['📈', 'Forecast', () => go('more', 'forecast')], ['🌙', 'Zakat', () => go('more', 'zakat')]],
@@ -1069,13 +1079,15 @@ function padelCalc(pk, pl, ss, sp, py) {
   return { rate, P, rows, used: r2(used), left, payer, toCollect: r2(toCollect), done: left <= 0 };
 }
 
-function Padel({ D, uid, m, go }) {
+function Padel({ D, uid, m, go, preset, setPreset }) {
   const me = (D.profile?.full_name || 'Me').split(' ')[0];
   const blank = { name: '', amount: '', hours: '', payer: me, others: '', paid_on: ymd(new Date()) };
   const [list, setList] = useState([]); const [ready, setReady] = useState(false); const [cur, setCur] = useState(null);
   const [f, setF] = useState(blank); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const L = useCallback(async () => { const { data, error } = await supabase.from('padel_packages').select('*').order('created_at', { ascending: false }); if (error) setErr('Could not load packages: ' + error.message); setList(data || []); setReady(true); }, []);
+  const [t0, setT0] = useState('ses'); const [add0, setAdd0] = useState(false);
   useEffect(() => { L(); }, [L, uid]);
+  useEffect(() => { if (preset?.padel && list.length) { setT0(preset.tab || 'ses'); setAdd0(!!preset.add); setCur(list[0]); setPreset(null); } }, [list]); // eslint-disable-line
   async function create(e) {
     e.preventDefault(); setErr(''); setBusy(true);
     const { data, error } = await supabase.from('padel_packages').insert({ name: f.name, total_amount: +f.amount, total_hours: +f.hours, paid_on: f.paid_on }).select().single();
@@ -1086,7 +1098,7 @@ function Padel({ D, uid, m, go }) {
     setBusy(false); if (e2) return setErr(e2.message);
     setF(blank); await L(); setCur(data);
   }
-  if (cur) return <PadelDetail pk={cur} m={m} back={() => { setCur(null); L(); }} />;
+  if (cur) return <PadelDetail pk={cur} tab0={t0} add0={add0} m={m} back={() => { setCur(null); L(); }} />;
   return (
     <>
       <Back go={go} /><h1>Padel Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>One person pays the monthly package upfront. Each session is split only between the players who played.</p>
@@ -1110,9 +1122,9 @@ function Padel({ D, uid, m, go }) {
   );
 }
 
-function PadelDetail({ pk, m, back }) {
+function PadelDetail({ pk, tab0, add0, m, back }) {
   const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]);
-  const [tab, setTab] = useState('ses'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
+  const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ who: '', amt: '' });
   const L = useCallback(async () => {
     const [a, b, c, d] = await Promise.all([
@@ -1154,11 +1166,13 @@ function PadelDetail({ pk, m, back }) {
         {adding && <PadelSession pk={pk} pl={pl} rate={C.rate} left={C.left} done={() => { setAdding(false); L(); }} cancel={() => setAdding(false)} />}
         <h2>Sessions played</h2>
         {C.rows.length === 0 && <p className="empty">No sessions yet.</p>}
-        {C.rows.map(({ s, ids, cost, each }) => (
+        {C.rows.map(({ s, ids, cost, each }) => editing === s.id ? (
+          <PadelSession key={s.id} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} done={() => { setEditing(null); L(); }} cancel={() => setEditing(null)} />
+        ) : (
           <div key={s.id} className="card">
             <div className="row"><div><b>{s.played_on}</b><div className="mut">{+s.hours} hrs · {ids.length} players</div></div><div style={{ textAlign: 'right' }}><b>{m(cost)}</b><div className="mut">{m(each)} each</div></div></div>
             <div className="mut" style={{ marginTop: 8 }}>{ids.map(nameOf).join(', ')}{s.note ? ' · ' + s.note : ''}</div>
-            <div className="row" style={{ marginTop: 8 }}><span /><button className="btn sm ghost" onClick={() => delSes(s)}>Delete</button></div>
+            <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end', gap: 8 }}><button className="btn sm ghost" onClick={() => { setAdding(false); setEditing(s.id); }}>✎ Edit</button><button className="btn sm ghost" onClick={() => delSes(s)}>Delete</button></div>
           </div>))}
       </>)}
 
@@ -1188,28 +1202,31 @@ function PadelDetail({ pk, m, back }) {
   );
 }
 
-function PadelSession({ pk, pl, rate, left, done, cancel }) {
-  const [f, setF] = useState({ played_on: ymd(new Date()), hours: '2', note: '' });
-  const [sel, setSel] = useState({}); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids }) {
+  const [f, setF] = useState(ses ? { played_on: ses.played_on, hours: String(+ses.hours), note: ses.note || '' } : { played_on: ymd(new Date()), hours: '2', note: '' });
+  const [sel, setSel] = useState(ses ? Object.fromEntries((ids || []).map((i) => [i, true])) : {});
+  const room = left + (ses ? +ses.hours : 0); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const picked = pl.filter((p) => sel[p.id]);
   const cost = (+f.hours || 0) * rate, each = picked.length ? cost / picked.length : 0;
   async function save(e) {
     e.preventDefault(); setErr('');
     const h = +f.hours;
     if (!(h > 0)) return setErr('Enter the hours played.');
-    if (h > left + 0.001) return setErr(`Only ${left} hrs are left in this package.`);
+    if (h > room + 0.001) return setErr(`Only ${room} hrs are available in this package.`);
     if (!picked.length) return setErr('Pick the players who played.');
     setBusy(true);
-    const { data, error } = await supabase.from('padel_sessions').insert({ package_id: pk.id, played_on: f.played_on, hours: h, note: f.note || null }).select().single();
+    let data, error;
+    if (ses) { ({ error } = await supabase.from('padel_sessions').update({ played_on: f.played_on, hours: h, note: f.note || null }).eq('id', ses.id)); data = ses; if (!error) ({ error } = await supabase.from('padel_session_players').delete().eq('session_id', ses.id)); }
+    else ({ data, error } = await supabase.from('padel_sessions').insert({ package_id: pk.id, played_on: f.played_on, hours: h, note: f.note || null }).select().single());
     if (error) { setBusy(false); return setErr(error.message); }
     const { error: e2 } = await supabase.from('padel_session_players').insert(picked.map((p) => ({ session_id: data.id, player_id: p.id, package_id: pk.id })));
     setBusy(false); if (e2) return setErr(e2.message); done();
   }
   return (
     <form onSubmit={save} className="card">
-      <b>New session</b>
+      <b>{ses ? 'Edit session' : 'New session'}</b>
       <input style={{ marginTop: 10 }} type="date" value={f.played_on} onChange={(e) => setF({ ...f, played_on: e.target.value })} />
-      <div className="mut" style={{ marginBottom: 6 }}>Hours played ({left} left)</div>
+      <div className="mut" style={{ marginBottom: 6 }}>Hours played ({room} available)</div>
       <div className="seg">{['1', '1.5', '2', '2.5', '3'].map((h) => <button type="button" key={h} className={f.hours === h ? 'on' : ''} onClick={() => setF({ ...f, hours: h })}>{h}</button>)}</div>
       <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Or type hours" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} />
       <div className="mut" style={{ marginBottom: 6 }}>Who played?</div>
@@ -1217,7 +1234,7 @@ function PadelSession({ pk, pl, rate, left, done, cancel }) {
       {picked.length > 0 && <p className="mut" style={{ marginBottom: 8 }}>{+f.hours || 0} hrs × {fmt(rate)} = {fmt(cost)} · {fmt(each)} each for {picked.length} players</p>}
       <input placeholder="Note (optional)" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
       {err && <div className="err">{err}</div>}
-      <div className="row"><button type="button" className="btn ghost" onClick={cancel} style={{ marginRight: 8 }}>Cancel</button><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save session'}</button></div>
+      <div className="row"><button type="button" className="btn ghost" onClick={cancel} style={{ marginRight: 8 }}>Cancel</button><button className="btn" disabled={busy}>{busy ? 'Saving…' : ses ? 'Save changes' : 'Save session'}</button></div>
     </form>
   );
 }
