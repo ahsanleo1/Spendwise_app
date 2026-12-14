@@ -498,6 +498,7 @@ function More({ go, D }) {
       <h1>More</h1><p className="mut" style={{ margin: '4px 0 16px' }}>{D.profile?.full_name}</p>
       {items.map(([k, i, t, d]) => <button key={k} className="menu" onClick={() => go('more', k)}><span className="dot">{i}</span><span style={{ flex: 1 }}><b>{t}</b><br /><span className="mut">{d}</span></span>›</button>)}
       <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => supabase.auth.signOut()}>Sign out</button>
+      <p className="mut" style={{ textAlign: 'center', marginTop: 14, fontSize: 12 }}>Version {process.env.NEXT_PUBLIC_BUILD}</p>
     </>
   );
 }
