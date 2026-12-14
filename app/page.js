@@ -195,7 +195,8 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const mood = !budget ? ['🎯', 'Set a budget'] : pct < 60 ? ['😎', 'On track'] : pct < 90 ? ['😅', 'Watch it'] : ['🔥', 'Over budget'];
   const days = new Set(D.txAll.map((t) => t.occurred_on)); let streak = 0;
   for (let i = 0; i < 60; i++) { if (days.has(daysAgo(i))) streak++; else if (i > 0) break; else if (i === 0) continue; }
-  const quick = D.cats.filter((c) => c.kind === 'expense').slice(0, 6);
+  const pri = ['Groceries', 'Dining', 'Transport', 'Shopping', 'Bills', 'Health', 'Entertainment', 'Education'];
+  const quick = D.cats.filter((c) => c.kind === 'expense').sort((a, b) => (pri.indexOf(a.name) < 0 ? 99 : pri.indexOf(a.name)) - (pri.indexOf(b.name) < 0 ? 99 : pri.indexOf(b.name))).slice(0, 7);
   const nb = upcoming(D.bills)[0];
   const trip = D.trips[0]; const tripTotal = trip ? D.tripExp.filter((e) => e.trip_id === trip.id).reduce((s, e) => s + +e.amount, 0) : 0;
   const cash = D.accts.filter((a) => !a.is_liability && ['bank', 'cash', 'wallet'].includes(a.kind)).reduce((s, a) => s + +a.balance, 0);
@@ -217,6 +218,8 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
     { k: 'fam', ic: '👨‍👩‍👧', t: 'Family', big: D.fams[0] ? D.fams[0].name : 'Add family', sub: D.fams[0] ? 'Combined view' : 'Share with partner', on: () => go('more', 'family') },
   ];
   if (urgent) tiles.sort((a, b) => (b.warn ? 1 : 0) - (a.warn ? 1 : 0));
+  const cells = tiles.reduce((s, t) => s + (t.wide ? 2 : 1), 0);
+  if (cells % 2 === 1) tiles[tiles.length - 1].wide = true;
   return (
     <>
       <div className="row"><div><span className="mut">{greet},</span><h1>{name} <span className="wave">👋</span></h1></div>
@@ -228,7 +231,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
         <div style={{ opacity: .85, fontSize: 13 }}>{budget ? hero.s : 'Add limits in Budgets below'}</div>
         <div className="dots">{[0, 1, 2].map((i) => <i key={i} className={i === mode ? 'on' : ''} />)}</div>
       </div></div>
-      <div className="acts">{[['➕', 'Expense', () => { setPreset({ kind: 'expense' }); go('add'); }], ['💰', 'Income', () => { setPreset({ kind: 'income' }); go('add'); }], ['✈️', 'Trip', () => go('more', 'trips')], ['🔔', 'Bills', () => go('more', 'bills')]].map(([i, l, f]) => <button key={l} onClick={f}><span className="dot">{i}</span>{l}</button>)}</div>
+      <div className="acts">{[['💸', 'Expense', () => { setPreset({ kind: 'expense' }); go('add'); }], ['💰', 'Income', () => { setPreset({ kind: 'income' }); go('add'); }], ['✈️', 'Trip', () => go('more', 'trips')], ['🔔', 'Bills', () => go('more', 'bills')]].map(([i, l, f]) => <button key={l} onClick={f}><span className="dot">{i}</span>{l}</button>)}</div>
       {quick.length > 0 && (<>
         <div className="sec">Quick add</div>
         <div className="qscroll">{quick.map((c) => <button key={c.id} className="qchip" onClick={() => { setPreset({ kind: 'expense', category_id: c.id }); go('add'); }}><span>{ICONS[c.name] || '💳'}</span>{c.name}</button>)}</div>
