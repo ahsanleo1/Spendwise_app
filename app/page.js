@@ -209,7 +209,7 @@ function Home({ D, m, hide, setHide, name, go, setPreset }) {
   const safe = budget ? left / daysLeft() : 0;
   const pct = budget ? Math.min(100, (spent / budget) * 100) : 0;
   const sal = D.txAll.find((t) => t.kind === 'income' && t.categories?.name === 'Salary');
-  const pday = sal ? +sal.occurred_on.slice(8, 10) : null;
+  const pday = D.profile?.pay_day || (sal ? +sal.occurred_on.slice(8, 10) : null);
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const nextPay = (() => { if (!pday) return null; const dim = (y, mo) => new Date(y, mo + 1, 0).getDate(); let d = new Date(t0.getFullYear(), t0.getMonth(), Math.min(pday, dim(t0.getFullYear(), t0.getMonth()))); if (d <= t0) d = new Date(t0.getFullYear(), t0.getMonth() + 1, Math.min(pday, dim(t0.getFullYear(), t0.getMonth() + 1))); return d; })();
   const toPay = nextPay ? Math.max(1, Math.round((nextPay - t0) / 864e5)) : daysLeft();
