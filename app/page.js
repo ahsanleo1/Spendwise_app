@@ -385,31 +385,62 @@ function TxRow({ t, m }) {
 }
 
 const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-function parseReceipt(text) {
+function parseReceipt(text, words = []) {
+  const BAD = /(reference|ref\b|stan|account|a\/c|acct|iban|cnic|mobile|phone|tel\b|transaction id|trx|txn|rrn|auth|card no|number|type|date|time)/i;
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const num = (x) => parseFloat(x.replace(/,/g, ''));
-  let best = null, any = null;
-  lines.forEach((l) => {
-    const hit = /(rs\.?|pkr|amount|total|paid|sent|debit|payment)/i.test(l);
-    (l.match(/\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d{2,9}/g) || []).forEach((x) => {
-      const v = num(x); if (!(v >= 10) || v > 99999999) return;
-      if (/^\d{9,}$/.test(x)) return;
-      if (hit && (best === null || v > best)) best = v;
-      if (any === null || v > any) any = v;
+  const num = (x) => parseFloat(String(x).replace(/,/g, ''));
+  // strip dates, times, masked accounts and long ids so they can never be read as the amount
+  const clean = (l) => l
+    .replace(/\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g, ' ')
+    .replace(/\b\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}\b/g, ' ')
+    .replace(/\b[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b/g, ' ')
+    .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9}\.?,?\s+\d{4}\b/g, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\b/gi, ' ')
+    .replace(/\d*[xX*•]{2,}\d*/g, ' ')
+    .replace(/\b\d{9,}\b/g, ' ');
+  const ok = (v) => v >= 1 && v <= 99999999;
+  let best = null;
+  // 1) a number right after Rs / PKR (handles "PKR 780", "PKR:780", "Rs.780", "PKR780")
+  const cur = /(?:rs\.?|pkr|inr)\s*[:\-]?\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/gi;
+  let mm; const cl = clean(text);
+  while ((mm = cur.exec(cl))) { const v = num(mm[1]); if (ok(v) && (best === null || v > best)) best = v; }
+  // 2) the biggest-printed number on the screen (bank apps show the amount in the largest font)
+  if (best === null && words.length) {
+    let bh = 0;
+    words.forEach((w) => {
+      const t = String(w.text || '').replace(/^[^\d]+|[^\d]+$/g, '');
+      if (!/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$|^\d+(?:\.\d{1,2})?$/.test(t) || /^0\d/.test(t)) return;
+      const ln = lines.find((l) => l.includes(w.text));
+      if (ln && (BAD.test(ln) || clean(ln).indexOf(t) < 0)) return;
+      const v = num(t), h = (w.bbox?.y1 || 0) - (w.bbox?.y0 || 0);
+      if (ok(v) && h > bh) { bh = h; best = v; }
     });
-  });
+  }
+  // 3) any number on an amount-like line, never on dates / accounts / reference lines
+  if (best === null) {
+    lines.forEach((l) => {
+      if (BAD.test(l)) return;
+      const hit = /(amount|total|paid|sent|debit|payment|credit)/i.test(l);
+      (clean(l).match(/\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+\.\d{1,2}|\d+/g) || []).forEach((x) => {
+        const v = num(x); if (!ok(v) || /^0\d/.test(x)) return;
+        if (hit && (best === null || v > best)) best = v;
+      });
+    });
+  }
   let date = '';
   let mt = text.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
   if (mt) { let [, d, mo, y] = mt; y = y.length === 2 ? '20' + y : y; if (+mo > 12) [d, mo] = [mo, d]; date = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; }
   else if ((mt = text.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3})[a-z]*,?\s+(\d{4})/)) && MON[mt[2].toLowerCase()]) date = `${mt[3]}-${String(MON[mt[2].toLowerCase()]).padStart(2, '0')}-${String(mt[1]).padStart(2, '0')}`;
   else if ((mt = text.match(/([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})/)) && MON[mt[1].toLowerCase()]) date = `${mt[3]}-${String(MON[mt[1].toLowerCase()]).padStart(2, '0')}-${String(mt[2]).padStart(2, '0')}`;
+  // payee: the line after "To Account:" / "To:" / "Beneficiary" etc., or text after "Paid to"
   let merchant = '';
-  const toLine = lines.find((l) => /^(paid to|sent to|to|beneficiary|merchant|receiver|payee)\b[:\s]/i.test(l));
-  if (toLine) merchant = toLine.replace(/^(paid to|sent to|to|beneficiary|merchant|receiver|payee)\b[:\s]*/i, '').trim();
-  if (!merchant) merchant = lines.find((l) => /[A-Za-z]{3,}/.test(l) && !/(receipt|invoice|date|time|amount|total|tel|phone|ntn|gst|thank|successful|transaction)/i.test(l)) || '';
+  const TO = /^(?:\S{0,4}\s+)?(paid to|sent to|to account|to|beneficiary|merchant|receiver|payee|transfer to)\b\s*(?:account)?\s*[:\-]?\s*/i;
+  const ti = lines.findIndex((l) => TO.test(l));
+  if (ti >= 0) { const rest = lines[ti].replace(TO, '').trim().replace(/^[^A-Za-z0-9]+/, ''); merchant = /[A-Za-z]{3,}/.test(rest) ? rest : (lines[ti + 1] || ''); }
+  if (!merchant) merchant = lines.find((l) => /[A-Za-z]{3,}/.test(l) && !/(receipt|invoice|date|time|amount|total|tel|phone|ntn|gst|thank|successful|transaction|from|account|reference|type|pkr|rs\.?\s*\d)/i.test(l) && !/\d{4,}/.test(l)) || '';
   merchant = merchant.replace(/[^A-Za-z0-9 &'.\-]/g, '').trim().slice(0, 40);
-  const income = /(received|credited|deposit)/i.test(text) && !/(sent|paid|debit)/i.test(text);
-  return { amount: best ?? any, date, merchant, income };
+  const income = /(received|credited|deposit)/i.test(text) && !/(sent|paid|debit|transfer)/i.test(text);
+  return { amount: best, date, merchant, income };
 }
 async function shrink(file) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
@@ -512,7 +543,7 @@ function Add({ D, uid, load, go, pop, preset, setPreset }) {
       const T = await import('tesseract.js');
       const w = await T.createWorker('eng', 1, { logger: (m) => { if (m.status === 'recognizing text') setScan('Reading text… ' + Math.round(m.progress * 100) + '%'); else if (m.status) setScan(m.status.includes('load') || m.status.includes('init') ? 'Preparing scanner (first time only)…' : scan); } });
       const { data } = await w.recognize(cv); await w.terminate();
-      const r = parseReceipt(data.text || '');
+      const r = parseReceipt(data.text || '', data.words || []);
       const k2 = r.income ? 'income' : 'expense';
       const past = D.txAll.find((t) => r.merchant && t.merchant && t.merchant.toLowerCase().includes(r.merchant.toLowerCase().slice(0, 8)));
       const idx = D.cats.filter((c) => c.kind === k2).findIndex((c) => c.id === past?.category_id);
