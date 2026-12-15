@@ -442,6 +442,30 @@ function parseReceipt(text, words = []) {
   const income = /(received|credited|deposit)/i.test(text) && !/(sent|paid|debit|transfer)/i.test(text);
   return { amount: best, date, merchant, income };
 }
+// remove light watermarks / backgrounds so the big amount stands out (also flips dark-mode screens)
+function cleanForOcr(cv) {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+  const x = c.getContext('2d'); x.drawImage(cv, 0, 0);
+  const im = x.getImageData(0, 0, c.width, c.height), d = im.data; let sum = 0;
+  for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+  const dark = sum / (d.length / 4) < 110;
+  for (let i = 0; i < d.length; i += 4) {
+    let l = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; if (dark) l = 255 - l;
+    const v = l < 175 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  x.putImageData(im, 0, 0); return c;
+}
+// the amount is the biggest-printed number on a bank receipt
+function bigNumber(words) {
+  let best = null, bh = 0;
+  (words || []).forEach((w) => {
+    const t = String(w.text || '').replace(/^[^\d]+|[^\d]+$/g, '');
+    if (!/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$|^\d+(?:\.\d{1,2})?$/.test(t) || /^0\d/.test(t) || t.replace(/\D/g, '').length > 8) return;
+    const v = parseFloat(t.replace(/,/g, '')), h = (w.bbox?.y1 || 0) - (w.bbox?.y0 || 0);
+    if (v >= 1 && h > bh) { bh = h; best = v; }
+  });
+  return best;
+}
 async function shrink(file) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
   const sc = Math.min(1, 1600 / Math.max(img.width, img.height));
@@ -542,8 +566,24 @@ function Add({ D, uid, load, go, pop, preset, setPreset }) {
       const cv = await shrink(file);
       const T = await import('tesseract.js');
       const w = await T.createWorker('eng', 1, { logger: (m) => { if (m.status === 'recognizing text') setScan('Reading text… ' + Math.round(m.progress * 100) + '%'); else if (m.status) setScan(m.status.includes('load') || m.status.includes('init') ? 'Preparing scanner (first time only)…' : scan); } });
-      const { data } = await w.recognize(cv); await w.terminate();
+      const { data } = await w.recognize(cv);
       const r = parseReceipt(data.text || '', data.words || []);
+      if (!r.amount) {
+        setScan('Looking closer…');
+        const cv2 = cleanForOcr(cv);
+        await w.setParameters({ tessedit_pageseg_mode: '11' });
+        const d2 = (await w.recognize(cv2)).data;
+        const r2 = parseReceipt(d2.text || '', d2.words || []);
+        r.amount = r2.amount;
+        if (!r.date) r.date = r2.date;
+        if (!r.merchant) r.merchant = r2.merchant;
+        if (!r.amount) {
+          await w.setParameters({ tessedit_char_whitelist: '0123456789,.', tessedit_pageseg_mode: '11' });
+          const d3 = (await w.recognize(cv2)).data;
+          r.amount = bigNumber(d3.words);
+        }
+      }
+      await w.terminate();
       const k2 = r.income ? 'income' : 'expense';
       const past = D.txAll.find((t) => r.merchant && t.merchant && t.merchant.toLowerCase().includes(r.merchant.toLowerCase().slice(0, 8)));
       const idx = D.cats.filter((c) => c.kind === k2).findIndex((c) => c.id === past?.category_id);
