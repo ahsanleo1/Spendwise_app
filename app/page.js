@@ -1157,10 +1157,17 @@ function calcOwed(type, amount, sel) {
   if (type !== 'exact' && out.length) { const diff = r2(a - out.reduce((s, x) => s + x, 0)); out[out.length - 1] = r2(out[out.length - 1] + diff); }
   return out;
 }
-function tripBalances(members, exps, splits, pays, cps) {
+function tripBalances(members, exps, splits, pays, cps, refs = []) {
   const b = {}; members.forEach((x) => { b[x.id] = { paid: 0, owed: 0, net: 0 }; });
   cps.forEach((c) => { if (b[c.member_id]) b[c.member_id].paid += +c.amount; });
   splits.forEach((s) => { if (b[s.member_id]) b[s.member_id].owed += +s.owed; });
+  // refunds: the receiver is holding that cash (counts against what they paid); everyone's share of the expense shrinks in proportion
+  refs.forEach((r) => {
+    if (b[r.received_by]) b[r.received_by].paid -= +r.amount;
+    const e = exps.find((x) => x.id === r.expense_id); if (!e || !(+e.amount > 0)) return;
+    const f = +r.amount / +e.amount;
+    splits.forEach((sp) => { if (sp.expense_id === r.expense_id && b[sp.member_id]) b[sp.member_id].owed -= +sp.owed * f; });
+  });
   members.forEach((x) => { b[x.id].net = b[x.id].paid - b[x.id].owed; });
   pays.forEach((p) => { if (b[p.from_member]) b[p.from_member].net += +p.amount; if (b[p.to_member]) b[p.to_member].net -= +p.amount; });
   const cr = [], de = [];
@@ -1263,7 +1270,7 @@ function PadelDetail({ pk, tab0, add0, m, back, load }) {
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ from: '', to: '', amt: '' });
   const L = useCallback(async () => {
-    const [a, b, c, d, e5] = await Promise.all([
+    const [a, b, c, d, e5, e6] = await Promise.all([
       supabase.from('padel_players').select('*').eq('package_id', pk.id).order('created_at'),
       supabase.from('padel_sessions').select('*').eq('package_id', pk.id).order('played_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('padel_session_players').select('*').eq('package_id', pk.id),
@@ -1431,7 +1438,7 @@ function Trips({ D, uid, m, go, preset, setPreset }) {
 }
 
 function TripDetail({ trip, tab0, uid, m, back }) {
-  const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]); const [cps, setCps] = useState([]); const [payFor, setPayFor] = useState(null);
+  const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]); const [cps, setCps] = useState([]); const [payFor, setPayFor] = useState(null); const [refs, setRefs] = useState([]); const [refFor, setRefFor] = useState(null);
   const [tab, setTab] = useState(tab0 || 'bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
   const L = useCallback(async () => {
     const [a, b, c, d, e5] = await Promise.all([
@@ -1440,20 +1447,25 @@ function TripDetail({ trip, tab0, uid, m, back }) {
       supabase.from('trip_splits').select('*').eq('trip_id', trip.id),
       supabase.from('trip_payments').select('*').eq('trip_id', trip.id),
       supabase.from('trip_expense_payments').select('*').eq('trip_id', trip.id).order('created_at'),
+      supabase.from('trip_expense_refunds').select('*').eq('trip_id', trip.id).order('created_at'),
     ]);
-    setMem(a.data || []); setExps(b.data || []); setSpl(c.data || []); setPays(d.data || []); setCps(e5.data || []);
+    setMem(a.data || []); setExps(b.data || []); setSpl(c.data || []); setPays(d.data || []); setCps(e5.data || []); setRefs(e6.data || []);
   }, [trip.id]);
   useEffect(() => { L(); }, [L]);
   const nameOf = (id) => mem.find((x) => x.id === id)?.name || '?';
-  const { b, moves } = tripBalances(mem, exps, spl, pays, cps);
-  const total = exps.reduce((s, e) => s + +e.amount, 0);
-  const paidTotal = cps.reduce((s, c) => s + +c.amount, 0);
+  const { b, moves } = tripBalances(mem, exps, spl, pays, cps, refs);
+  const refTotal = refs.reduce((s, r) => s + +r.amount, 0);
+  const total = exps.reduce((s, e) => s + +e.amount, 0) - refTotal;
+  const paidTotal = cps.reduce((s, c) => s + +c.amount, 0) - refTotal;
   const pending = Math.max(r2(total - paidTotal), 0);
+  const refOf = (id) => refs.filter((r) => r.expense_id === id).reduce((s, r) => s + +r.amount, 0);
   const paidOf = (id) => cps.filter((c) => c.expense_id === id).reduce((s, c) => s + +c.amount, 0);
   async function addMem(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('trip_members').insert({ trip_id: trip.id, name: nm.trim() }); setNm(''); L(); }
   async function delMem(x) { if (!confirm('Remove ' + x.name + '? Their expenses and shares will be deleted.')) return; await supabase.from('trip_members').delete().eq('id', x.id); L(); }
   async function delExp(x) { if (!confirm('Delete "' + x.title + '"?')) return; await supabase.from('trip_expenses').delete().eq('id', x.id); L(); }
   async function addPay(e, who, amt) { await supabase.from('trip_expense_payments').insert({ trip_id: trip.id, expense_id: e.id, member_id: who, amount: +amt }); setPayFor(null); L(); }
+  async function addRef(e, who, amt, note, on) { const { error } = await supabase.from('trip_expense_refunds').insert({ trip_id: trip.id, expense_id: e.id, received_by: who, amount: +amt, note: note || null, refunded_on: on }); if (error) return alert(error.message); setRefFor(null); L(); }
+  async function delRef(r) { if (!confirm('Remove this refund?')) return; await supabase.from('trip_expense_refunds').delete().eq('id', r.id); L(); }
   async function delCp(c) { await supabase.from('trip_expense_payments').delete().eq('id', c.id); L(); }
   async function renMem(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('trip_members').update({ name: v.trim() }).eq('id', x.id); L(); }
   async function settle(mv, amt) { await supabase.from('trip_payments').insert({ trip_id: trip.id, from_member: mv.from, to_member: mv.to, amount: +amt }); L(); }
@@ -1462,7 +1474,7 @@ function TripDetail({ trip, tab0, uid, m, back }) {
     <>
       <button className="back" onClick={back}>‹</button>
       <div className="row"><h1>{trip.name}</h1><span className="pill">{mem.length} people</span></div>
-      <div className="stack"><div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total trip spend</div><div className="big">{m(total)}</div><div className="row" style={{ fontSize: 13, opacity: .9 }}><span>Paid {m(paidTotal)}</span><span>{pending > 0 ? 'Still to pay ' + m(pending) : 'All paid ✓'}</span></div><div style={{ opacity: .75, fontSize: 12, marginTop: 4 }}>{exps.length} expenses · about {m(mem.length ? total / mem.length : 0)} each</div></div></div>
+      <div className="stack"><div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total trip spend{refTotal > 0 ? ' (after refunds)' : ''}</div><div className="big">{m(total)}</div><div className="row" style={{ fontSize: 13, opacity: .9 }}><span>{refTotal > 0 ? 'Refunded ' + m(refTotal) + ' · ' : ''}Paid {m(paidTotal)}</span><span>{pending > 0 ? 'Still to pay ' + m(pending) : 'All paid ✓'}</span></div><div style={{ opacity: .75, fontSize: 12, marginTop: 4 }}>{exps.length} expenses · about {m(mem.length ? total / mem.length : 0)} each</div></div></div>
       <div className="seg">{[['bal', 'Who owes'], ['exp', 'Expenses'], ['mem', 'People']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
       {tab === 'bal' && (<>
@@ -1484,14 +1496,20 @@ function TripDetail({ trip, tab0, uid, m, back }) {
         {adding && <ExpenseForm trip={trip} uid={uid} mem={mem} done={() => { setAdding(false); L(); }} cancel={() => setAdding(false)} />}
         <h2>All expenses</h2>
         {exps.length === 0 && <p className="empty">No expenses yet.</p>}
-        {exps.map((e) => { const pd = paidOf(e.id); const rem = Math.max(r2(+e.amount - pd), 0); const mine = cps.filter((c) => c.expense_id === e.id); return (
+        {exps.map((e) => { const rf = refOf(e.id); const pd = paidOf(e.id); const net = r2(+e.amount - rf); const rem = Math.max(r2(+e.amount - pd), 0); const canRef = r2(pd - rf); const mine = cps.filter((c) => c.expense_id === e.id); const myRef = refs.filter((r) => r.expense_id === e.id); return (
           <div key={e.id} className="card">
-            <div className="row"><div><b>{e.title}</b><div className="mut">{e.split_type} split · {e.spent_on}</div></div><div style={{ textAlign: 'right' }}><b>{m(e.amount)}</b><div className="mut">total</div></div></div>
-            <div className="bar" style={{ margin: '12px 0 8px' }}><i style={{ width: Math.min(100, (pd / +e.amount) * 100) + '%' }} /></div>
-            <div className="row"><span className="pos">Paid {m(pd)}</span><span className={rem > 0 ? 'neg' : 'pos'}>{rem > 0 ? 'Remaining ' + m(rem) : 'Fully paid ✓'}</span></div>
+            <div className="row"><div><b>{e.title}</b><div className="mut">{e.split_type} split · {e.spent_on}</div></div><div style={{ textAlign: 'right' }}><b>{m(net)}</b><div className="mut">{rf > 0 ? 'after refund · was ' + m(e.amount) : 'total'}</div></div></div>
+            <div className="bar" style={{ margin: '12px 0 8px' }}><i style={{ width: Math.min(100, ((pd - rf) / Math.max(net, 1)) * 100) + '%' }} /></div>
+            <div className="row"><span className="pos">Paid {m(pd - rf)}</span><span className={rem > 0 ? 'neg' : 'pos'}>{rem > 0 ? 'Remaining ' + m(rem) : 'Fully paid ✓'}</span></div>
             {mine.map((c) => <div key={c.id} className="row mut" style={{ marginTop: 6 }}><span>{nameOf(c.member_id)} paid {m(c.amount)} · {c.paid_on}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delCp(c)}>✕</button></div>)}
-            {payFor === e.id ? <AddPay mem={mem} rem={rem} def={e.paid_by} onSave={(w, amt) => addPay(e, w, amt)} onCancel={() => setPayFor(null)} /> : (
-              <div className="row" style={{ marginTop: 10 }}>{rem > 0 ? <button className="btn sm ghost" onClick={() => setPayFor(e.id)}>+ Add payment</button> : <span />}<button className="btn sm ghost" onClick={() => delExp(e)}>Delete</button></div>)}
+            {myRef.map((r) => <div key={r.id} className="row" style={{ marginTop: 6, color: '#FFC266', fontSize: 13 }}><span>↩️ {nameOf(r.received_by)} received refund {m(r.amount)} · {r.refunded_on}{r.note ? ' · ' + r.note : ''}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delRef(r)}>✕</button></div>)}
+            {payFor === e.id && <AddPay mem={mem} rem={rem} def={e.paid_by} onSave={(w, amt) => addPay(e, w, amt)} onCancel={() => setPayFor(null)} />}
+            {refFor === e.id && <RefundForm mem={mem} max={canRef} def={e.paid_by} onSave={(w, amt, note, on) => addRef(e, w, amt, note, on)} onCancel={() => setRefFor(null)} />}
+            {payFor !== e.id && refFor !== e.id && (
+              <div className="row" style={{ marginTop: 10, flexWrap: 'wrap', gap: 6 }}>
+                {rem > 0 ? <button className="btn sm ghost" onClick={() => setPayFor(e.id)}>+ Add payment</button> : <span />}
+                {canRef > 0.5 && <button className="btn sm ghost" onClick={() => setRefFor(e.id)}>↩️ Refund</button>}
+                <button className="btn sm ghost" onClick={() => delExp(e)}>Delete</button></div>)}
           </div>); })}
       </>)}
 
@@ -1566,6 +1584,22 @@ function AddPay({ mem, rem, def, onSave, onCancel }) {
       <select value={who} onChange={(e) => setWho(e.target.value)}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
       <input type="number" inputMode="decimal" min="1" max={rem} step="any" placeholder="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} />
       <div className="row"><button type="button" className="btn sm" onClick={() => { if (+amt > 0 && +amt <= rem + 0.01) onSave(who, amt); }}>Save payment</button><button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button></div>
+    </div>
+  );
+}
+
+function RefundForm({ mem, max, def, onSave, onCancel }) {
+  const [who, setWho] = useState(def || mem[0]?.id); const [amt, setAmt] = useState(''); const [note, setNote] = useState(''); const [on, setOn] = useState(ymd(new Date()));
+  const ok = +amt > 0 && +amt <= max + 0.01;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="mut" style={{ marginBottom: 4 }}>↩️ Refund received by</div>
+      <select value={who} onChange={(e) => setWho(e.target.value)}>{mem.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+      <input type="number" inputMode="decimal" min="1" max={max} step="any" placeholder={'Refund amount (max ' + Math.round(max).toLocaleString('en-US') + ')'} value={amt} onChange={(e) => setAmt(e.target.value)} />
+      <input type="date" value={on} onChange={(e) => setOn(e.target.value)} />
+      <input placeholder="Note (optional), e.g. 1 night cancelled" value={note} onChange={(e) => setNote(e.target.value)} />
+      <div className="mut" style={{ marginBottom: 8 }}>Everyone's share goes down in proportion. The receiver is holding this money, so it shows in Who owes.</div>
+      <div className="row"><button type="button" className="btn sm" disabled={!ok} onClick={() => onSave(who, amt, note.trim(), on)}>Save refund</button><button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button></div>
     </div>
   );
 }
