@@ -1271,7 +1271,7 @@ function PadelDetail({ pk, tab0, add0, m, back, load }) {
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ from: '', to: '', amt: '' });
   const L = useCallback(async () => {
-    const [a, b, c, d, e5, e6] = await Promise.all([
+    const [a, b, c, d, e5] = await Promise.all([
       supabase.from('padel_players').select('*').eq('package_id', pk.id).order('created_at'),
       supabase.from('padel_sessions').select('*').eq('package_id', pk.id).order('played_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('padel_session_players').select('*').eq('package_id', pk.id),
@@ -1442,7 +1442,7 @@ function TripDetail({ trip, tab0, uid, m, back }) {
   const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]); const [cps, setCps] = useState([]); const [payFor, setPayFor] = useState(null); const [refs, setRefs] = useState([]); const [refFor, setRefFor] = useState(null);
   const [tab, setTab] = useState(tab0 || 'bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
   const L = useCallback(async () => {
-    const [a, b, c, d, e5] = await Promise.all([
+    const [a, b, c, d, e5, e6] = await Promise.all([
       supabase.from('trip_members').select('*').eq('trip_id', trip.id).order('created_at'),
       supabase.from('trip_expenses').select('*').eq('trip_id', trip.id).order('spent_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('trip_splits').select('*').eq('trip_id', trip.id),
@@ -1459,13 +1459,14 @@ function TripDetail({ trip, tab0, uid, m, back }) {
   const total = exps.reduce((s, e) => s + +e.amount, 0) - refTotal;
   const paidTotal = cps.reduce((s, c) => s + +c.amount, 0) - refTotal;
   const pending = Math.max(r2(total - paidTotal), 0);
+  const recvOf = (id) => refs.filter((r) => r.received_by === id).reduce((s, r) => s + +r.amount, 0);
   const refOf = (id) => refs.filter((r) => r.expense_id === id).reduce((s, r) => s + +r.amount, 0);
   const paidOf = (id) => cps.filter((c) => c.expense_id === id).reduce((s, c) => s + +c.amount, 0);
   async function addMem(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('trip_members').insert({ trip_id: trip.id, name: nm.trim() }); setNm(''); L(); }
   async function delMem(x) { if (!confirm('Remove ' + x.name + '? Their expenses and shares will be deleted.')) return; await supabase.from('trip_members').delete().eq('id', x.id); L(); }
   async function delExp(x) { if (!confirm('Delete "' + x.title + '"?')) return; await supabase.from('trip_expenses').delete().eq('id', x.id); L(); }
   async function addPay(e, who, amt) { await supabase.from('trip_expense_payments').insert({ trip_id: trip.id, expense_id: e.id, member_id: who, amount: +amt }); setPayFor(null); L(); }
-  async function addRef(e, who, amt, note, on) { const { error } = await supabase.from('trip_expense_refunds').insert({ trip_id: trip.id, expense_id: e.id, received_by: who, amount: +amt, note: note || null, refunded_on: on }); if (error) return alert(error.message); setRefFor(null); L(); }
+  async function addRef(e, who, amt, note, on) { const { error } = await supabase.from('trip_expense_refunds').insert({ trip_id: trip.id, expense_id: e.id, received_by: who, amount: +amt, note: note || null, refunded_on: on }); if (error) { alert(error.message); return setRefFor(null); } setRefFor(null); await L(); }
   async function delRef(r) { if (!confirm('Remove this refund?')) return; await supabase.from('trip_expense_refunds').delete().eq('id', r.id); L(); }
   async function delCp(c) { await supabase.from('trip_expense_payments').delete().eq('id', c.id); L(); }
   async function renMem(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('trip_members').update({ name: v.trim() }).eq('id', x.id); L(); }
@@ -1481,7 +1482,7 @@ function TripDetail({ trip, tab0, uid, m, back }) {
       {tab === 'bal' && (<>
         {mem.map((x) => { const n = r2(b[x.id]?.net || 0); return (
           <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div>
-            <div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">Paid {m(b[x.id]?.paid || 0)} · Share {m(b[x.id]?.owed || 0)}</div></div>
+            <div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">Paid {m((b[x.id]?.paid || 0) + recvOf(x.id))} · Share {m(b[x.id]?.owed || 0)}{recvOf(x.id) > 0 ? ' · ↩️ holds refund ' + m(recvOf(x.id)) : ''}</div></div>
             <b className={n > 0.5 ? 'pos' : n < -0.5 ? 'neg' : ''}>{n > 0.5 ? 'gets ' + m(n) : n < -0.5 ? 'owes ' + m(-n) : 'settled'}</b></div>); })}
         <h2>How to settle up</h2>
         {moves.length === 0 && pending <= 0.5 && <p className="empty">Everyone is settled. 🎉</p>}
@@ -1489,6 +1490,7 @@ function TripDetail({ trip, tab0, uid, m, back }) {
         {moves.map((mv) => <MovePay key={mv.from + mv.to} mv={mv} from={nameOf(mv.from)} to={nameOf(mv.to)} m={m} onPay={settle} />)}
         <h2>Record a payment</h2>
         <RecordPay mem={mem} b={b} m={m} onSave={(f, t, a) => settle({ from: f, to: t }, a)} />
+        {refs.length > 0 && <><h2>↩️ Refunds received</h2>{refs.map((r) => { const ex = exps.find((x) => x.id === r.expense_id); return <div key={r.id} className="tx"><div className="dot">↩️</div><div style={{ flex: 1 }}><b>{ex?.title || 'Expense'}</b><div className="mut">{nameOf(r.received_by)} received · {r.refunded_on}{r.note ? ' · ' + r.note : ''}</div></div><b style={{ color: '#FFC266' }}>{m(r.amount)}</b><button className="back" style={{ width: 26, height: 26, margin: '0 0 0 8px', fontSize: 11 }} onClick={() => delRef(r)}>✕</button></div>; })}<div className="mut" style={{ margin: '4px 2px 0' }}>Total refunded {m(refTotal)} · each person's share is already reduced.</div></>}
         {pays.length > 0 && <><h2>Payments made</h2>{pays.map((p) => <div key={p.id} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}>{nameOf(p.from_member)} → {nameOf(p.to_member)}<div className="mut">{p.paid_on}</div></div><b>{m(p.amount)}</b><button className="back" style={{ width: 26, height: 26, margin: '0 0 0 8px', fontSize: 11 }} onClick={() => delPay(p)}>✕</button></div>)}</>}
       </>)}
 
@@ -1590,8 +1592,8 @@ function AddPay({ mem, rem, def, onSave, onCancel }) {
 }
 
 function RefundForm({ mem, max, def, onSave, onCancel }) {
-  const [who, setWho] = useState(def || mem[0]?.id); const [amt, setAmt] = useState(''); const [note, setNote] = useState(''); const [on, setOn] = useState(ymd(new Date()));
-  const ok = +amt > 0 && +amt <= max + 0.01;
+  const [who, setWho] = useState(def || mem[0]?.id); const [amt, setAmt] = useState(''); const [note, setNote] = useState(''); const [on, setOn] = useState(ymd(new Date())); const [busy, setBusy] = useState(false);
+  const ok = +amt > 0 && +amt <= max + 0.01 && !busy;
   return (
     <div style={{ marginTop: 10 }}>
       <div className="mut" style={{ marginBottom: 4 }}>↩️ Refund received by</div>
@@ -1600,7 +1602,7 @@ function RefundForm({ mem, max, def, onSave, onCancel }) {
       <input type="date" value={on} onChange={(e) => setOn(e.target.value)} />
       <input placeholder="Note (optional), e.g. 1 night cancelled" value={note} onChange={(e) => setNote(e.target.value)} />
       <div className="mut" style={{ marginBottom: 8 }}>Everyone's share goes down in proportion. The receiver is holding this money, so it shows in Who owes.</div>
-      <div className="row"><button type="button" className="btn sm" disabled={!ok} onClick={() => onSave(who, amt, note.trim(), on)}>Save refund</button><button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button></div>
+      <div className="row"><button type="button" className="btn sm" disabled={!ok} onClick={() => { setBusy(true); onSave(who, amt, note.trim(), on); }}>{busy ? 'Saving…' : 'Save refund'}</button><button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button></div>
     </div>
   );
 }
