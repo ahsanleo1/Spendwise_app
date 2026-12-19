@@ -80,7 +80,7 @@ function Main({ session }) {
   const pop = (icon, title, sub) => { setToast({ icon, title, sub, out: false, k: Date.now() }); setTimeout(() => setToast((t) => t && { ...t, out: true }), 2800); setTimeout(() => setToast(null), 3250); };
 
   const load = useCallback(async () => {
-    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te, pk, pp, ps, psp, pay, pex, as, rt] = await Promise.all([
+    const [p, t, c, a, b, g, l, s, fm, bl, sn, pr, tr, te, pk, pp, ps, psp, pay, pex, as, rt, trf] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
       supabase.from('transactions').select('*, categories(name)').gte('occurred_on', daysAgo(200)).order('occurred_on', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('categories').select('*').order('name'),
@@ -103,12 +103,13 @@ function Main({ session }) {
       supabase.from('padel_session_extras').select('*'),
       supabase.from('assets').select('*').order('created_at'),
       getRate(),
+      supabase.from('trip_expense_refunds').select('trip_id, amount'),
     ]);
     const allTx = t.data || [];
     const ownTx = allTx.filter((x) => x.user_id === uid);
     const allAc = a.data || [];
     const names = {}; (pr.data || []).forEach((x) => { names[x.id] = x.full_name || 'Member'; });
-    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: te.data || [], assets: as.data || [], rate: rt, pad: { packages: pk.data || [], players: pp.data || [], sessions: ps.data || [], sp: psp.data || [], pays: pay.data || [], extras: pex.data || [] } });
+    setD({ profile: p.data, txAll: ownTx, tx: ownTx.filter((x) => x.occurred_on >= monthStart()), famTx: allTx.filter((x) => x.user_id !== uid), cats: c.data || [], accts: allAc.filter((x) => x.user_id === uid), famAccts: allAc.filter((x) => x.user_id !== uid), budgets: b.data || [], goals: g.data || [], loans: l.data || [], sad: s.data || [], fams: fm.data || [], bills: bl.data || [], snaps: sn.data || [], names, trips: tr.data || [], tripExp: [...(te.data || []), ...(trf.data || []).map((r) => ({ trip_id: r.trip_id, amount: -r.amount }))], assets: as.data || [], rate: rt, pad: { packages: pk.data || [], players: pp.data || [], sessions: ps.data || [], sp: psp.data || [], pays: pay.data || [], extras: pex.data || [] } });
     if (p.data) setHide(!!p.data.privacy_mode);
   }, [uid]);
   useEffect(() => { load(); }, [load]);
@@ -1409,7 +1410,7 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids }) {
 }
 
 
-function Trips({ D, uid, m, go, preset, setPreset }) {
+function Trips({ D, uid, m, go, preset, setPreset, load }) {
   const [trips, setTrips] = useState(D.trips || []); const [ready, setReady] = useState((D.trips || []).length > 0); const [cur, setCur] = useState(null);
   const [name, setName] = useState(''); const [err, setErr] = useState(''); const [t0, setT0] = useState('bal');
   const loadT = useCallback(async () => { const { data, error } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); if (error) setErr('Could not load trips: ' + error.message); setTrips(data || []); setReady(true); }, []);
@@ -1422,7 +1423,7 @@ function Trips({ D, uid, m, go, preset, setPreset }) {
     await supabase.from('trip_members').insert({ trip_id: data.id, user_id: uid, name: (D.profile?.full_name || 'Me').split(' ')[0] });
     setName(''); await loadT(); setCur(data);
   }
-  if (cur) return <TripDetail trip={cur} tab0={t0} uid={uid} m={m} back={() => { setCur(null); loadT(); }} />;
+  if (cur) return <TripDetail trip={cur} tab0={t0} uid={uid} m={m} back={() => { setCur(null); loadT(); if (load) load(); }} />;
   return (
     <>
       <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Add your travel mates by name and split costs. For your own record.</p>
