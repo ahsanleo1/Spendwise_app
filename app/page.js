@@ -1468,7 +1468,7 @@ function TripDetail({ trip, tab0, uid, m, back }) {
     pays.filter((p) => p.from_member === id).forEach((p) => ev.push({ d: p.paid_on, ic: '💸', t: 'Paid ' + nameOf(p.to_member) + ' (settle-up)', a: +p.amount }));
     pays.filter((p) => p.to_member === id).forEach((p) => ev.push({ d: p.paid_on, ic: '📥', t: 'Received from ' + nameOf(p.from_member) + ' (settle-up)', a: +p.amount, neg: true }));
     ev.sort((x, y) => String(y.d).localeCompare(String(x.d)));
-    const sm = (f) => ev.filter(f).reduce((t, v) => t + v.a, 0);
+    const sm = (f) => ev.filter(f).reduce((t2, v) => t2 + v.a, 0);
     return { ev, sum: { exp: sm((v) => v.ic === '💳'), ref: sm((v) => v.ic === '↩️'), out: sm((v) => v.ic === '💸'), inn: sm((v) => v.ic === '📥') } };
   };
   const refOf = (id) => refs.filter((r) => r.expense_id === id).reduce((s, r) => s + +r.amount, 0);
@@ -1503,7 +1503,7 @@ function TripDetail({ trip, tab0, uid, m, back }) {
                 <div className="row mut"><span>↩️ Refunds received (holding)</span><b style={{ color: '#FFC266' }}>−{m(T.sum.ref)}</b></div>
                 <div className="row mut"><span>💸 Settled — paid to others</span><b>{m(T.sum.out)}</b></div>
                 <div className="row mut"><span>📥 Settled — received from others</span><b>−{m(T.sum.inn)}</b></div>
-                <div className="row mut"><span>🧾 His share of all expenses</span><b>−{m(b[x.id]?.owed || 0)}</b></div>
+                <div className="row mut"><span>🧾 Share of all expenses</span><b>−{m(b[x.id]?.owed || 0)}</b></div>
                 <div className="row" style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,.12)' }}><b>Net</b><b className={n > 0.5 ? 'pos' : n < -0.5 ? 'neg' : ''}>{n > 0.5 ? 'gets ' + m(n) : n < -0.5 ? 'owes ' + m(-n) : 'settled'}</b></div>
                 <div className="mut" style={{ margin: '12px 0 4px' }}>Every payment, newest first</div>
                 {T.ev.length === 0 && <p className="empty">No payments yet.</p>}
@@ -1512,151 +1512,6 @@ function TripDetail({ trip, tab0, uid, m, back }) {
                   <b style={{ color: v.neg ? '#FFC266' : undefined }}>{v.neg ? '−' : '+'}{m(v.a)}</b></div>)}
               </div>)}
           </div>); })}
-        <h2>How to settle up</h2>
-          {C.moves.map((mv) => <div key={mv.from + mv.to} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}><b>{nameOf(mv.from)} → {nameOf(mv.to)}</b><div className="mut">pays {m(mv.amt)}</div></div><button className="btn sm" onClick={() => payMove(mv.from, mv.to, mv.amt)}>Mark paid</button></div>)}
-        </>)}
-        <h2>Record a payment</h2>
-        <form onSubmit={(e) => { e.preventDefault(); payMove(pf.from || pl[0]?.id, pf.to || (pl.find((p) => p.id !== (pf.from || pl[0]?.id)) || {}).id, +pf.amt); }} className="card">
-          <div className="mut" style={{ marginBottom: 4 }}>From</div>
-          <select value={pf.from || pl[0]?.id || ''} onChange={(e) => setPf({ ...pf, from: e.target.value })}>{pl.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-          <div className="mut" style={{ marginBottom: 4 }}>To</div>
-          <select value={pf.to || (pl.find((p) => p.id !== (pf.from || pl[0]?.id)) || {}).id || ''} onChange={(e) => setPf({ ...pf, to: e.target.value })}>{pl.filter((p) => p.id !== (pf.from || pl[0]?.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-          <input type="number" inputMode="decimal" min="1" step="any" placeholder="Amount (PKR)" value={pf.amt} onChange={(e) => setPf({ ...pf, amt: e.target.value })} required />
-          <button className="btn">Record payment</button>
-        </form>
-        {py.length > 0 && <><h2>Payments made</h2>{py.map((x) => <div key={x.id} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}>{nameOf(x.player_id)} → {nameOf(x.to_player_id || C.payer?.id)}<div className="mut">{x.paid_on}</div></div><b>{m(x.amount)}</b><button className="back" style={{ width: 26, height: 26, margin: '0 0 0 8px', fontSize: 11 }} onClick={() => delPay(x)}>✕</button></div>)}</>}
-      </>)}
-
-      {tab === 'pl' && (<>
-        {pl.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.is_payer ? 'Paid the package' : 'Player'}</div></div><button className="back" style={{ width: 28, height: 28, margin: '0 6px 0 0', fontSize: 12 }} onClick={() => renPl(x)}>✎</button>{!x.is_payer && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delPl(x)}>✕</button>}</div>)}
-        <h2>Add a player</h2>
-        <form onSubmit={addPl}><input placeholder="Name, e.g. Bilal" value={nm} onChange={(e) => setNm(e.target.value)} /><button className="btn">Add player</button></form>
-        <button className="btn ghost" style={{ marginTop: 18 }} onClick={delPk}>Delete this package</button>
-      </>)}
-    </>
-  );
-}
-
-function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids }) {
-  const [f, setF] = useState(ses ? { played_on: ses.played_on, hours: String(+ses.hours), note: ses.note || '' } : { played_on: ymd(new Date()), hours: '2', note: '' });
-  const [mx, setMx] = useState({ title: 'Drinks', amount: '', by: '' });
-  const [sel, setSel] = useState(ses ? Object.fromEntries((ids || []).map((i) => [i, true])) : {});
-  const room = left + (ses ? +ses.hours : 0); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const picked = pl.filter((p) => sel[p.id]);
-  const cost = (+f.hours || 0) * rate, each = picked.length ? cost / picked.length : 0;
-  async function save(e) {
-    e.preventDefault(); setErr('');
-    const h = +f.hours;
-    if (!(h > 0)) return setErr('Enter the hours played.');
-    if (h > room + 0.001) return setErr(`Only ${room} hrs are available in this package.`);
-    if (!picked.length) return setErr('Pick the players who played.');
-    setBusy(true);
-    let data, error;
-    if (ses) { ({ error } = await supabase.from('padel_sessions').update({ played_on: f.played_on, hours: h, note: f.note || null }).eq('id', ses.id)); data = ses; if (!error) ({ error } = await supabase.from('padel_session_players').delete().eq('session_id', ses.id)); }
-    else ({ data, error } = await supabase.from('padel_sessions').insert({ package_id: pk.id, played_on: f.played_on, hours: h, note: f.note || null }).select().single());
-    if (error) { setBusy(false); return setErr(error.message); }
-    const { error: e2 } = await supabase.from('padel_session_players').insert(picked.map((p) => ({ session_id: data.id, player_id: p.id, package_id: pk.id })));
-    let e3 = null;
-    if (!ses && +mx.amount > 0 && picked.length) e3 = (await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: data.id, title: mx.title.trim() || 'Misc', amount: +mx.amount, paid_by: mx.by || picked[0].id })).error;
-    setBusy(false); if (e2 || e3) return setErr((e2 || e3).message); done();
-  }
-  return (
-    <form onSubmit={save} className="card">
-      <b>{ses ? 'Edit session' : 'New session'}</b>
-      <input style={{ marginTop: 10 }} type="date" value={f.played_on} onChange={(e) => setF({ ...f, played_on: e.target.value })} />
-      <div className="mut" style={{ marginBottom: 6 }}>Hours played ({room} available)</div>
-      <div className="seg">{['1', '1.5', '2', '2.5', '3'].map((h) => <button type="button" key={h} className={f.hours === h ? 'on' : ''} onClick={() => setF({ ...f, hours: h })}>{h}</button>)}</div>
-      <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Or type hours" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} />
-      <div className="mut" style={{ marginBottom: 6 }}>Who played?</div>
-      {pl.map((x) => <label key={x.id} className="row" style={{ marginBottom: 8, justifyContent: 'flex-start', gap: 10 }}><input type="checkbox" style={{ width: 20, margin: 0 }} checked={!!sel[x.id]} onChange={(e) => setSel({ ...sel, [x.id]: e.target.checked })} />{x.name}{x.is_payer ? ' (paid package)' : ''}{sel[x.id] && <b style={{ marginLeft: 'auto' }}>{fmt(each)}</b>}</label>)}
-      {picked.length > 0 && <p className="mut" style={{ marginBottom: 8 }}>{+f.hours || 0} hrs × {fmt(rate)} = {fmt(cost)} · {fmt(each)} each for {picked.length} players</p>}
-      {!ses && (<>
-        <div className="mut" style={{ marginBottom: 6 }}>Misc paid by someone (drinks, balls) · optional</div>
-        <div className="row" style={{ gap: 8 }}><input style={{ flex: 1 }} placeholder="What" value={mx.title} onChange={(e) => setMx({ ...mx, title: e.target.value })} /><input style={{ flex: 1 }} type="number" inputMode="decimal" min="1" step="any" placeholder="PKR" value={mx.amount} onChange={(e) => setMx({ ...mx, amount: e.target.value })} /></div>
-        {+mx.amount > 0 && <select value={mx.by || picked[0]?.id || ''} onChange={(e) => setMx({ ...mx, by: e.target.value })}>{pl.map((p) => <option key={p.id} value={p.id}>Paid by {p.name}</option>)}</select>}
-      </>)}
-      <input placeholder="Note (optional)" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
-      {err && <div className="err">{err}</div>}
-      <div className="row"><button type="button" className="btn ghost" onClick={cancel} style={{ marginRight: 8 }}>Cancel</button><button className="btn" disabled={busy}>{busy ? 'Saving…' : ses ? 'Save changes' : 'Save session'}</button></div>
-    </form>
-  );
-}
-
-
-function Trips({ D, uid, m, go, preset, setPreset, load }) {
-  const [trips, setTrips] = useState(D.trips || []); const [ready, setReady] = useState((D.trips || []).length > 0); const [cur, setCur] = useState(null);
-  const [name, setName] = useState(''); const [err, setErr] = useState(''); const [t0, setT0] = useState('bal');
-  const loadT = useCallback(async () => { const { data, error } = await supabase.from('trips').select('*').order('created_at', { ascending: false }); if (error) setErr('Could not load trips: ' + error.message); setTrips(data || []); setReady(true); }, []);
-  useEffect(() => { loadT(); }, [loadT, uid]);
-  useEffect(() => { if (preset?.trip && trips.length) { setT0(preset.tab || 'bal'); setCur(trips[0]); setPreset(null); } }, [trips]); // eslint-disable-line
-  async function create(e) {
-    e.preventDefault(); setErr('');
-    const { data, error } = await supabase.from('trips').insert({ name }).select().single();
-    if (error) return setErr(error.message);
-    await supabase.from('trip_members').insert({ trip_id: data.id, user_id: uid, name: (D.profile?.full_name || 'Me').split(' ')[0] });
-    setName(''); await loadT(); setCur(data);
-  }
-  if (cur) return <TripDetail trip={cur} tab0={t0} uid={uid} m={m} back={() => { setCur(null); loadT(); if (load) load(); }} />;
-  return (
-    <>
-      <Back go={go} /><h1>Trip Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>Add your travel mates by name and split costs. For your own record.</p>
-      {err && <p className="empty" style={{ color: 'var(--r)' }}>{err}</p>}
-      {!ready && <p className="empty">Loading trips…</p>}
-      {ready && trips.length === 0 && <p className="empty">No trips yet. Create one below.</p>}
-      {ready && trips.length === 0 && <p className="mut" style={{ textAlign: 'center', fontSize: 12 }}>Signed in as {D.profile?.full_name || uid?.slice(0, 8)}</p>}
-      {trips.map((t) => <button key={t.id} className="menu" onClick={() => setCur(t)}><span className="dot">✈️</span><span style={{ flex: 1 }}><b>{t.name}</b></span>›</button>)}
-      <h2>Create a trip</h2>
-      <form onSubmit={create}><input placeholder="Trip name, e.g. Hunza 2027" value={name} onChange={(e) => setName(e.target.value)} required />{err && <div className="err">{err}</div>}<button className="btn">Create trip</button></form>
-    </>
-  );
-}
-
-function TripDetail({ trip, tab0, uid, m, back }) {
-  const [mem, setMem] = useState([]); const [exps, setExps] = useState([]); const [spl, setSpl] = useState([]); const [pays, setPays] = useState([]); const [cps, setCps] = useState([]); const [payFor, setPayFor] = useState(null); const [refs, setRefs] = useState([]); const [refFor, setRefFor] = useState(null);
-  const [tab, setTab] = useState(tab0 || 'bal'); const [adding, setAdding] = useState(false); const [nm, setNm] = useState('');
-  const L = useCallback(async () => {
-    const [a, b, c, d, e5, e6] = await Promise.all([
-      supabase.from('trip_members').select('*').eq('trip_id', trip.id).order('created_at'),
-      supabase.from('trip_expenses').select('*').eq('trip_id', trip.id).order('spent_on', { ascending: false }).order('created_at', { ascending: false }),
-      supabase.from('trip_splits').select('*').eq('trip_id', trip.id),
-      supabase.from('trip_payments').select('*').eq('trip_id', trip.id),
-      supabase.from('trip_expense_payments').select('*').eq('trip_id', trip.id).order('created_at'),
-      supabase.from('trip_expense_refunds').select('*').eq('trip_id', trip.id).order('created_at'),
-    ]);
-    setMem(a.data || []); setExps(b.data || []); setSpl(c.data || []); setPays(d.data || []); setCps(e5.data || []); setRefs(e6.data || []);
-  }, [trip.id]);
-  useEffect(() => { L(); }, [L]);
-  const nameOf = (id) => mem.find((x) => x.id === id)?.name || '?';
-  const { b, moves } = tripBalances(mem, exps, spl, pays, cps, refs);
-  const refTotal = refs.reduce((s, r) => s + +r.amount, 0);
-  const total = exps.reduce((s, e) => s + +e.amount, 0) - refTotal;
-  const paidTotal = cps.reduce((s, c) => s + +c.amount, 0) - refTotal;
-  const pending = Math.max(r2(total - paidTotal), 0);
-  const recvOf = (id) => refs.filter((r) => r.received_by === id).reduce((s, r) => s + +r.amount, 0);
-  const refOf = (id) => refs.filter((r) => r.expense_id === id).reduce((s, r) => s + +r.amount, 0);
-  const paidOf = (id) => cps.filter((c) => c.expense_id === id).reduce((s, c) => s + +c.amount, 0);
-  async function addMem(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('trip_members').insert({ trip_id: trip.id, name: nm.trim() }); setNm(''); L(); }
-  async function delMem(x) { if (!confirm('Remove ' + x.name + '? Their expenses and shares will be deleted.')) return; await supabase.from('trip_members').delete().eq('id', x.id); L(); }
-  async function delExp(x) { if (!confirm('Delete "' + x.title + '"?')) return; await supabase.from('trip_expenses').delete().eq('id', x.id); L(); }
-  async function addPay(e, who, amt) { await supabase.from('trip_expense_payments').insert({ trip_id: trip.id, expense_id: e.id, member_id: who, amount: +amt }); setPayFor(null); L(); }
-  async function addRef(e, who, amt, note, on) { const { error } = await supabase.from('trip_expense_refunds').insert({ trip_id: trip.id, expense_id: e.id, received_by: who, amount: +amt, note: note || null, refunded_on: on }); if (error) { alert(error.message); return setRefFor(null); } setRefFor(null); await L(); }
-  async function delRef(r) { if (!confirm('Remove this refund?')) return; await supabase.from('trip_expense_refunds').delete().eq('id', r.id); L(); }
-  async function delCp(c) { await supabase.from('trip_expense_payments').delete().eq('id', c.id); L(); }
-  async function renMem(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('trip_members').update({ name: v.trim() }).eq('id', x.id); L(); }
-  async function settle(mv, amt) { await supabase.from('trip_payments').insert({ trip_id: trip.id, from_member: mv.from, to_member: mv.to, amount: +amt }); L(); }
-  async function delPay(x) { if (!confirm('Remove this payment?')) return; await supabase.from('trip_payments').delete().eq('id', x.id); L(); }
-  return (
-    <>
-      <button className="back" onClick={back}>‹</button>
-      <div className="row"><h1>{trip.name}</h1><span className="pill">{mem.length} people</span></div>
-      <div className="stack"><div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Total trip spend{refTotal > 0 ? ' (after refunds)' : ''}</div><div className="big">{m(total)}</div><div className="row" style={{ fontSize: 13, opacity: .9 }}><span>{refTotal > 0 ? 'Refunded ' + m(refTotal) + ' · ' : ''}Paid {m(paidTotal)}</span><span>{pending > 0 ? 'Still to pay ' + m(pending) : 'All paid ✓'}</span></div><div style={{ opacity: .75, fontSize: 12, marginTop: 4 }}>{exps.length} expenses · about {m(mem.length ? total / mem.length : 0)} each</div></div></div>
-      <div className="seg">{[['bal', 'Who owes'], ['exp', 'Expenses'], ['mem', 'People']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
-
-      {tab === 'bal' && (<>
-        {mem.map((x) => { const n = r2(b[x.id]?.net || 0); return (
-          <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div>
-            <div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">Paid {m((b[x.id]?.paid || 0) + recvOf(x.id))} · Share {m(b[x.id]?.owed || 0)}{recvOf(x.id) > 0 ? ' · ↩️ holds refund ' + m(recvOf(x.id)) : ''}</div></div>
-            <b className={n > 0.5 ? 'pos' : n < -0.5 ? 'neg' : ''}>{n > 0.5 ? 'gets ' + m(n) : n < -0.5 ? 'owes ' + m(-n) : 'settled'}</b></div>); })}
         <h2>How to settle up</h2>
         {moves.length === 0 && pending <= 0.5 && <p className="empty">Everyone is settled. 🎉</p>}
         {pending > 0.5 && <div className="card"><b>{m(pending)} still to pay</b><div className="mut" style={{ marginTop: 4 }}>Part payments are recorded. Add the remaining payments in Expenses, then settle between people here.</div></div>}
