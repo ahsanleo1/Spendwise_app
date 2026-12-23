@@ -1402,7 +1402,11 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, known = [] }
   const cost = (+f.hours || 0) * rate, each = picked.length ? cost / picked.length : 0;
   const mxAmt = !ses && +mx.amount > 0 ? +mx.amount : 0, eachX = picked.length ? mxAmt / picked.length : 0, mxName = (mx.title || 'Misc').trim() || 'Misc';
   async function save(e) {
-    e.preventDefault(); setErr('');
+    e.preventDefault(); setErr(''); setBusy(true);
+    try { await save2(); } catch (x) { setErr('Could not save: ' + (x?.message || x)); } finally { setBusy(false); }
+  }
+  async function save2() {
+    setErr('');
     const h = +f.hours;
     if (!(h > 0)) return setErr('Enter the hours played.');
     if (h > room + 0.001) return setErr(`Only ${room} hrs are available in this package.`);
@@ -1426,7 +1430,7 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, known = [] }
     setBusy(false); if (e2 || e3) return setErr((e2 || e3).message); done();
   }
   return (
-    <form onSubmit={save} className="card">
+    <form onSubmit={save} className="card" style={{ marginBottom: 96 }}>
       <b>{ses ? 'Edit session' : 'New session'}</b>
       <input style={{ marginTop: 10 }} type="date" value={f.played_on} onChange={(e) => setF({ ...f, played_on: e.target.value })} />
       <div className="mut" style={{ marginBottom: 6 }}>Hours played ({room} available)</div>
