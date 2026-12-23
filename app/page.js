@@ -1289,25 +1289,31 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
       <h2>New package</h2>
       <form onSubmit={create}>
         <input placeholder="Name, e.g. December package" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
-        <input type="number" inputMode="decimal" min="1" step="any" placeholder="Package price paid upfront (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />
-        <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Total hours in package, e.g. 20" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} required />
+        {f.name.trim() && <input type="number" inputMode="decimal" min="1" step="any" placeholder="Package price paid upfront (PKR)" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required />}
+        {f.name.trim() && +f.amount > 0 && <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Total hours in package, e.g. 20" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} required />}
         {+f.amount > 0 && +f.hours > 0 && <p className="mut" style={{ margin: '-4px 0 10px' }}>That is {m(f.amount / f.hours)} per hour.</p>}
+        {f.name.trim() && +f.amount > 0 && +f.hours > 0 && (<>
         <div className="mut" style={{ marginBottom: 4 }}>Paid upfront by</div>
         {newPayer
           ? <div className="row" style={{ gap: 8, marginBottom: 10 }}><input autoFocus style={{ flex: 1, margin: 0 }} placeholder="New player name" value={f.payer} onChange={(e) => setF({ ...f, payer: e.target.value })} required /><button type="button" className="btn sm ghost" onClick={() => { setNewPayer(false); setF({ ...f, payer: me }); }}>✕</button></div>
           : <select value={f.payer} onChange={(e) => { if (e.target.value === '__new') { setNewPayer(true); setF({ ...f, payer: '' }); } else { const v = e.target.value; const prev = (f.payer || '').trim(); const rest = f.others.filter((n) => n.toLowerCase() !== v.toLowerCase()); setF({ ...f, payer: v, others: f.others.some((n) => n.toLowerCase() === v.toLowerCase()) && prev ? uniqNames([...rest, prev]) : rest }); } }}>{f.others.length > 0 && <optgroup label="Players added to this package">{f.others.map((n) => <option key={'o' + n} value={n}>{n}</option>)}</optgroup>}<optgroup label={f.others.length ? 'Other known players' : 'Players'}>{uniqNames([f.payer, ...known]).filter((n) => !f.others.some((x) => x.toLowerCase() === n.toLowerCase())).map((n) => <option key={n} value={n}>{n}</option>)}</optgroup><option value="__new">➕ New player…</option></select>}
-        <div className="mut" style={{ marginBottom: 4 }}>Other players</div>
-        {f.others.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>{f.others.map((n) => <span key={n} className="pill" style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, others: f.others.filter((x) => x !== n) })}>{n} ✕</span>)}</div>}
-        <PlayerAdd label="Add a player…" options={known.filter((n) => n.toLowerCase() !== (f.payer || '').trim().toLowerCase() && !f.others.some((x) => x.toLowerCase() === n.toLowerCase())).map((n) => ({ key: 'n' + n, name: n }))} onPick={(o) => { if (o && !f.others.some((x) => x.toLowerCase() === o.name.toLowerCase())) setF({ ...f, others: [...f.others, o.name] }); }} />
-        <input type="date" value={f.paid_on} onChange={(e) => setF({ ...f, paid_on: e.target.value })} />
-        <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create package'}</button>
+        {(f.payer || '').trim() && <div className="mut" style={{ marginBottom: 4 }}>Other players</div>}
+        {(f.payer || '').trim() && f.others.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>{f.others.map((n) => <span key={n} className="pill" style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, others: f.others.filter((x) => x !== n) })}>{n} ✕</span>)}</div>}
+        {(f.payer || '').trim() && <PlayerAdd label={f.others.length ? 'Add another player…' : 'Add a player…'} options={known.filter((n) => n.toLowerCase() !== (f.payer || '').trim().toLowerCase() && !f.others.some((x) => x.toLowerCase() === n.toLowerCase())).map((n) => ({ key: 'n' + n, name: n }))} onPick={(o) => { if (o && !f.others.some((x) => x.toLowerCase() === o.name.toLowerCase())) setF({ ...f, others: [...f.others, o.name] }); }} />}
+        </>)}
+        {f.name.trim() && +f.amount > 0 && +f.hours > 0 && f.others.length > 0 && (<>
+          <div className="mut" style={{ marginBottom: 4 }}>Package date</div>
+          <input type="date" value={f.paid_on} onChange={(e) => setF({ ...f, paid_on: e.target.value })} />
+          <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create package'}</button>
+        </>)}
+        {!(f.name.trim() && +f.amount > 0 && +f.hours > 0 && f.others.length > 0) && <p className="mut">Fill each step and the next one appears. Add at least one other player to finish.</p>}
       </form>
     </>
   );
 }
 
 function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
-  const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
+  const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [openS, setOpenS] = useState(null); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ from: '', to: '', amt: '' });
   const L = useCallback(async () => {
@@ -1357,9 +1363,14 @@ function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
           <PadelSession key={s.id} known={known} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} spRows={sp.filter((x) => x.session_id === s.id)} done={() => { setEditing(null); R(); }} cancel={() => setEditing(null)} />
         ) : (
           <div key={s.id} className="card">
-            <div className="row"><div><b>{s.played_on}</b><div className="mut">{+s.hours} hrs · {ids.length} players{type !== 'equal' ? ' · ' + ({ shares: 'by shares', percent: 'by %', exact: 'by amount' }[type]) : ''}</div></div><div style={{ textAlign: 'right' }}><b>{m(cost + xt)}</b><div className="mut">{type === 'equal' ? m(each + eachX) + ' each' : 'custom split'}</div></div></div>
-            <div className="mut" style={{ marginTop: 8 }}>{ids.map((id) => nameOf(id) + (type !== 'equal' ? ' ' + m((amt[id]?.court || 0) + (amt[id]?.extra || 0)) : '')).join(', ')}{s.note ? ' · ' + s.note : ''}</div>
-            {exs.map((x) => <div key={x.id} className="row mut" style={{ marginTop: 6 }}><span>🥤 {x.title} {m(x.amount)} · paid by {nameOf(x.paid_by)} · {type === 'equal' ? m(eachX) + ' each' : 'split by ratio'}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delEx(x)}>✕</button></div>)}
+            <div className="row"><div><b>{s.played_on}</b><div className="mut">{+s.hours} hrs · {ids.length} players</div></div><div style={{ textAlign: 'right' }}><b style={{ fontSize: 20 }}>{m(cost + xt)}</b><div className="mut">session total</div></div></div>
+            <div className="row mut" style={{ marginTop: 8 }}><span>Court {m(cost)}{xt > 0 ? ' + ' + exs.map((x) => x.title.toLowerCase()).join(' + ') + ' ' + m(xt) : ''}</span><span>{type === 'equal' ? m(each + eachX) + ' each' : { shares: 'by shares', percent: 'by %', exact: 'by amount' }[type]}</span></div>
+            {s.note && <div className="mut" style={{ marginTop: 4 }}>📝 {s.note}</div>}
+            <button className="btn sm ghost" style={{ width: 'auto', margin: '10px 0 0' }} onClick={() => setOpenS(openS === s.id ? null : s.id)}>{openS === s.id ? 'Hide details ▴' : 'Who owes what ▾'}</button>
+            {openS === s.id && (<div style={{ marginTop: 8 }}>
+              {ids.map((id) => <div key={id} className="row" style={{ padding: '6px 0', borderTop: '1px solid rgba(255,255,255,.06)' }}><span>{nameOf(id)}</span><b>{m((amt[id]?.court || 0) + (amt[id]?.extra || 0))}</b></div>)}
+              {exs.map((x) => <div key={x.id} className="row mut" style={{ marginTop: 6 }}><span>🥤 {x.title} {m(x.amount)} · paid by {nameOf(x.paid_by)}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delEx(x)}>✕</button></div>)}
+            </div>)}
             {exFor === s.id && (
               <form onSubmit={(e) => addExtra(e, { s, ids })} style={{ marginTop: 10 }}>
                 <input placeholder="What? e.g. Drinks, balls" value={xf.title} onChange={(e) => setXf({ ...xf, title: e.target.value })} required />
@@ -1452,27 +1463,34 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [],
       <div className="mut" style={{ marginBottom: 6 }}>Hours played ({room} available)</div>
       <div className="seg">{['1', '1.5', '2', '2.5', '3'].map((h) => <button type="button" key={h} className={f.hours === h ? 'on' : ''} onClick={() => setF({ ...f, hours: h })}>{h}</button>)}</div>
       <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Or type hours" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} />
-      <div className="mut" style={{ marginBottom: 6 }}>Who played? Pick from the list, or add a new name.</div>
-      <div className="seg" style={{ marginBottom: 6 }}>{[['equal', 'Equal'], ['shares', 'Shares'], ['percent', '%'], ['exact', 'Amount']].map(([k, l]) => <button type="button" key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{l}</button>)}</div>
-      {type !== 'equal' && <p className="mut" style={{ marginBottom: 8 }}>{{ shares: 'Enter shares, e.g. 2 for someone who played double', percent: 'Percentages must add up to 100', exact: 'Amounts must add up to the court cost ' + fmt(cost) }[type]}. Drinks/misc follow the same ratio.</p>}
-      {picked.map((x, i) => <div key={(x.id || 'n') + x.name} className="row" style={{ marginBottom: 6, padding: '8px 12px', borderRadius: 12, background: 'rgba(255,255,255,.06)', gap: 8 }}><span style={{ flex: 1 }}>{x.name}{pl.find((p) => p.id === x.id)?.is_payer ? ' (paid package)' : ''}{!x.id ? ' · new' : ''}</span>
+      {+f.hours > 0 && <div className="mut" style={{ marginBottom: 6 }}>Who played? Pick from the list, or add a new name.</div>}
+      {picked.length > 0 && (<>
+        <div className="seg" style={{ marginBottom: 6 }}>{[['equal', 'Equal'], ['shares', 'Shares'], ['percent', '%'], ['exact', 'Amount']].map(([k, l]) => <button type="button" key={k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>{l}</button>)}</div>
+        {type !== 'equal' && <p className="mut" style={{ marginBottom: 8 }}>{{ shares: 'Enter shares, e.g. 2 for someone who played double', percent: 'Percentages must add up to 100', exact: 'Amounts must add up to the court cost ' + fmt(cost) }[type]}. Drinks/misc follow the same ratio.</p>}
+      </>)}
+      {picked.map((x, i) => <div key={(x.id || 'n') + x.name} className="row" style={{ marginBottom: 6, padding: '8px 12px', borderRadius: 12, background: 'rgba(255,255,255,.06)', gap: 8 }}><span style={{ flex: 1 }}>{x.name}{pl.find((p) => p.id === x.id)?.is_payer ? ' · paid package' : ''}{!x.id ? ' · new' : ''}</span>
         {type !== 'equal' && <input style={{ width: 78, margin: 0, padding: 8 }} type="number" inputMode="decimal" step="any" min="0" placeholder={type === 'shares' ? 'shares' : type === 'percent' ? '%' : 'PKR'} value={x.v ?? ''} onChange={(e) => setPicked(picked.map((q, j) => (j === i ? { ...q, v: e.target.value } : q)))} />}
-        <span style={{ textAlign: 'right', minWidth: 84 }}><b>{fmt((cost + mxAmt) * (fr[i] || 0))}</b>{mxAmt > 0 && <div className="mut" style={{ fontSize: 11 }}>court {fmt(cost * (fr[i] || 0))} + {mxName.toLowerCase()} {fmt(mxAmt * (fr[i] || 0))}</div>}</span>
+        <b style={{ minWidth: 76, textAlign: 'right' }}>{fmt((cost + mxAmt) * (fr[i] || 0))}</b>
         <button type="button" className="back" style={{ width: 26, height: 26, margin: 0, fontSize: 11 }} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>✕</button></div>)}
-      <PlayerAdd label={picked.length ? 'Add another player…' : 'Choose a player…'} options={[
+      {+f.hours > 0 && <PlayerAdd label={picked.length ? 'Add another player…' : 'Choose a player…'} options={[
         ...pl.filter((p) => !picked.some((q) => q.id === p.id)).map((p) => ({ key: 'p' + p.id, id: p.id, name: p.name })),
         ...known.filter((n) => !pl.some((p) => p.name.toLowerCase() === n.toLowerCase()) && !picked.some((q) => q.name.toLowerCase() === n.toLowerCase())).map((n) => ({ key: 'n' + n, name: n, hint: 'new to this package' })),
-      ]} onPick={(o) => { if (o && !picked.some((q) => q.name.toLowerCase() === o.name.toLowerCase())) setPicked([...picked, { id: o.id, name: o.name }]); }} />
-      {picked.length > 0 && <p className="mut" style={{ marginBottom: 8 }}>{+f.hours || 0} hrs × {fmt(rate)} = {fmt(cost)}{mxAmt > 0 ? ' + ' + mxName.toLowerCase() + ' ' + fmt(mxAmt) + ' = ' + fmt(cost + mxAmt) : ''}{type === 'equal' ? ' · ' + fmt((cost + mxAmt) / picked.length) + ' each for ' + picked.length + ' players' : ' · split by ' + ({ shares: 'shares', percent: '%', exact: 'amount' }[type])}</p>}
-      {!ses && (<>
-        <div className="mut" style={{ marginBottom: 6 }}>Misc paid by someone (drinks, balls) · optional</div>
+      ]} onPick={(o) => { if (o && !picked.some((q) => q.name.toLowerCase() === o.name.toLowerCase())) setPicked([...picked, { id: o.id, name: o.name }]); }} />}
+      {picked.length > 0 && !ses && (<>
+        <div className="mut" style={{ marginBottom: 6 }}>Drinks / misc paid by someone · optional</div>
         <div className="row" style={{ gap: 8 }}><input style={{ flex: 1 }} placeholder="What" value={mx.title} onChange={(e) => setMx({ ...mx, title: e.target.value })} /><input style={{ flex: 1 }} type="number" inputMode="decimal" min="1" step="any" placeholder="PKR" value={mx.amount} onChange={(e) => setMx({ ...mx, amount: e.target.value })} /></div>
-        {+mx.amount > 0 && picked.length > 0 && <p className="mut" style={{ margin: '0 0 8px' }}>{fmt(mxAmt)} is split between these {picked.length} players. Whoever pays it gets that money back from the others.</p>}
         {+mx.amount > 0 && <select value={mx.by || picked[0]?.id || ''} onChange={(e) => setMx({ ...mx, by: e.target.value })}>{pl.map((p) => <option key={p.id} value={p.id}>Paid by {p.name}</option>)}</select>}
       </>)}
-      <input placeholder="Note (optional)" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      {picked.length > 0 && (
+        <div style={{ margin: '4px 0 12px', padding: '12px 14px', borderRadius: 14, background: 'rgba(92,242,200,.08)', border: '1px solid rgba(92,242,200,.25)' }}>
+          <div className="row mut"><span>Court · {+f.hours || 0} hrs × {fmt(rate)}</span><span>{fmt(cost)}</span></div>
+          {mxAmt > 0 && <div className="row mut" style={{ marginTop: 4 }}><span>{mxName}</span><span>{fmt(mxAmt)}</span></div>}
+          <div className="row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.12)' }}><b>Session total</b><b style={{ fontSize: 20 }}>{fmt(cost + mxAmt)}</b></div>
+          {type === 'equal' && <div className="mut" style={{ marginTop: 4, textAlign: 'right' }}>{fmt((cost + mxAmt) / picked.length)} each · {picked.length} players</div>}
+        </div>)}
+      {picked.length > 0 && <input placeholder="Note (optional)" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />}
       {err && <div className="err">{err}</div>}
-      <div className="row"><button type="button" className="btn ghost" onClick={cancel} style={{ marginRight: 8 }}>Cancel</button><button className="btn" disabled={busy}>{busy ? 'Saving…' : ses ? 'Save changes' : 'Save session'}</button></div>
+      <div className="row"><button type="button" className="btn ghost" onClick={cancel} style={{ marginRight: 8 }}>Cancel</button>{picked.length > 0 && <button className="btn" disabled={busy}>{busy ? 'Saving…' : ses ? 'Save changes' : 'Save session'}</button>}</div>
     </form>
   );
 }
