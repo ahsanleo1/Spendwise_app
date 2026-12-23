@@ -1223,9 +1223,29 @@ function padelCalc(pk, pl, ss, sp, py, ex = []) {
   return { rate, P, rows, used: r2(used), left, payer, toCollect, moves, done: left <= 0 };
 }
 
+function PlayerAdd({ options, onPick, label = 'Add a player…' }) {
+  const [nw, setNw] = useState(false); const [t, setT] = useState('');
+  const go = () => { if (t.trim()) { onPick({ name: t.trim() }); setT(''); setNw(false); } };
+  if (nw) return (
+    <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+      <input autoFocus style={{ flex: 1, margin: 0 }} placeholder="New player name" value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }} />
+      <button type="button" className="btn sm" onClick={go}>Add</button>
+      <button type="button" className="btn sm ghost" onClick={() => { setNw(false); setT(''); }}>✕</button>
+    </div>);
+  return (
+    <select value="" onChange={(e) => { const v = e.target.value; if (v === '__new') setNw(true); else if (v) onPick(options.find((o) => o.key === v)); }}>
+      <option value="">{label}</option>
+      {options.map((o) => <option key={o.key} value={o.key}>{o.name}{o.hint ? ' · ' + o.hint : ''}</option>)}
+      <option value="__new">➕ New player…</option>
+    </select>);
+}
+const uniqNames = (arr) => { const seen = new Set(); return arr.filter((n) => { const k = n.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
+
 function Padel({ D, uid, m, go, preset, setPreset, load }) {
   const me = (D.profile?.full_name || 'Me').split(' ')[0];
-  const blank = { name: '', amount: '', hours: '', payer: me, others: '', paid_on: ymd(new Date()) };
+  const blank = { name: '', amount: '', hours: '', payer: me, others: [], paid_on: ymd(new Date()) };
+  const known = uniqNames([me, ...((D.pad?.players || []).map((x) => x.name))]);
+  const [newPayer, setNewPayer] = useState(false);
   const [list, setList] = useState([]); const [ready, setReady] = useState(false); const [cur, setCur] = useState(null);
   const [f, setF] = useState(blank); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const L = useCallback(async () => { const { data, error } = await supabase.from('padel_packages').select('*').order('created_at', { ascending: false }); if (error) setErr('Could not load packages: ' + error.message); setList(data || []); setReady(true); }, []);
@@ -1237,19 +1257,25 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
     const { data, error } = await supabase.from('padel_packages').insert({ name: f.name, total_amount: +f.amount, total_hours: +f.hours, paid_on: f.paid_on }).select().single();
     if (error) { setBusy(false); return setErr(error.message); }
     const payer = f.payer.trim() || me;
-    const others = f.others.split(',').map((x) => x.trim()).filter((x) => x && x.toLowerCase() !== payer.toLowerCase());
+    const others = uniqNames(f.others).filter((x) => x.toLowerCase() !== payer.toLowerCase());
     const { error: e2 } = await supabase.from('padel_players').insert([payer, ...others].map((n, i) => ({ package_id: data.id, name: n, is_payer: i === 0 })));
     setBusy(false); if (e2) return setErr(e2.message);
-    setF(blank); await L(); load(); setCur(data);
+    setF(blank); setNewPayer(false); await L(); load(); setCur(data);
   }
-  if (cur) return <PadelDetail pk={cur} tab0={t0} add0={add0} m={m} load={load} back={() => { setCur(null); L(); load(); }} />;
+  async function delPkg(p) {
+    if (!confirm('Delete the whole package "' + p.name + '" with all its sessions, players and payments? This cannot be undone.')) return;
+    const { error } = await supabase.from('padel_packages').delete().eq('id', p.id);
+    if (error) return setErr(error.message);
+    await L(); if (load) load();
+  }
+  if (cur) return <PadelDetail pk={cur} tab0={t0} add0={add0} m={m} load={load} known={known} back={() => { setCur(null); L(); load(); }} />;
   return (
     <>
       <Back go={go} /><h1>Padel Split</h1><p className="mut" style={{ margin: '4px 0 16px' }}>One person pays the monthly package upfront. Each session is split only between the players who played.</p>
       {err && <div className="err">{err}</div>}
       {!ready && <p className="empty">Loading packages…</p>}
       {ready && list.length === 0 && <p className="empty">No packages yet. Create one below.</p>}
-      {list.map((p) => <button key={p.id} className="menu" onClick={() => setCur(p)}><span className="dot">🎾</span><span style={{ flex: 1 }}><b>{p.name}</b><br /><span className="mut">{m(p.total_amount)} · {+p.total_hours} hrs</span></span>›</button>)}
+      {list.map((p) => <div key={p.id} className="row" style={{ gap: 8, alignItems: 'stretch' }}><button className="menu" style={{ flex: 1 }} onClick={() => setCur(p)}><span className="dot">🎾</span><span style={{ flex: 1 }}><b>{p.name}</b><br /><span className="mut">{m(p.total_amount)} · {+p.total_hours} hrs</span></span>›</button><button className="btn sm ghost" style={{ width: 'auto', margin: '0 0 10px' }} onClick={() => delPkg(p)}>🗑 Delete</button></div>)}
       <h2>New package</h2>
       <form onSubmit={create}>
         <input placeholder="Name, e.g. December package" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
@@ -1257,8 +1283,12 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
         <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Total hours in package, e.g. 20" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} required />
         {+f.amount > 0 && +f.hours > 0 && <p className="mut" style={{ margin: '-4px 0 10px' }}>That is {m(f.amount / f.hours)} per hour.</p>}
         <div className="mut" style={{ marginBottom: 4 }}>Paid upfront by</div>
-        <input value={f.payer} onChange={(e) => setF({ ...f, payer: e.target.value })} required />
-        <input placeholder="Other players, separated by commas" value={f.others} onChange={(e) => setF({ ...f, others: e.target.value })} />
+        {newPayer
+          ? <div className="row" style={{ gap: 8, marginBottom: 10 }}><input autoFocus style={{ flex: 1, margin: 0 }} placeholder="New player name" value={f.payer} onChange={(e) => setF({ ...f, payer: e.target.value })} required /><button type="button" className="btn sm ghost" onClick={() => { setNewPayer(false); setF({ ...f, payer: me }); }}>✕</button></div>
+          : <select value={f.payer} onChange={(e) => { if (e.target.value === '__new') { setNewPayer(true); setF({ ...f, payer: '' }); } else setF({ ...f, payer: e.target.value, others: f.others.filter((n) => n.toLowerCase() !== e.target.value.toLowerCase()) }); }}>{known.map((n) => <option key={n} value={n}>{n}</option>)}<option value="__new">➕ New player…</option></select>}
+        <div className="mut" style={{ marginBottom: 4 }}>Other players</div>
+        {f.others.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>{f.others.map((n) => <span key={n} className="pill" style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, others: f.others.filter((x) => x !== n) })}>{n} ✕</span>)}</div>}
+        <PlayerAdd label="Add a player…" options={known.filter((n) => n.toLowerCase() !== (f.payer || '').trim().toLowerCase() && !f.others.some((x) => x.toLowerCase() === n.toLowerCase())).map((n) => ({ key: 'n' + n, name: n }))} onPick={(o) => { if (o && !f.others.some((x) => x.toLowerCase() === o.name.toLowerCase())) setF({ ...f, others: [...f.others, o.name] }); }} />
         <input type="date" value={f.paid_on} onChange={(e) => setF({ ...f, paid_on: e.target.value })} />
         <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create package'}</button>
       </form>
@@ -1266,7 +1296,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
   );
 }
 
-function PadelDetail({ pk, tab0, add0, m, back, load }) {
+function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
   const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ from: '', to: '', amt: '' });
@@ -1285,19 +1315,19 @@ function PadelDetail({ pk, tab0, add0, m, back, load }) {
   const C = padelCalc(pk, pl, ss, sp, py, ex);
   const nameOf = (id) => pl.find((x) => x.id === id)?.name || '?';
   const cleared = C.done && C.toCollect <= 0.5;
-  async function addPl(e) { e.preventDefault(); if (!nm.trim()) return; await supabase.from('padel_players').insert({ package_id: pk.id, name: nm.trim() }); setNm(''); R(); }
+  async function addPl(name) { const n = (name || '').trim(); if (!n) return; if (pl.some((x) => x.name.toLowerCase() === n.toLowerCase())) return alert(n + ' is already in this package.'); const { error } = await supabase.from('padel_players').insert({ package_id: pk.id, name: n }); if (error) return alert(error.message); R(); }
   async function renPl(x) { const v = prompt('Name', x.name); if (!v || !v.trim()) return; await supabase.from('padel_players').update({ name: v.trim() }).eq('id', x.id); R(); }
   async function delPl(x) { if (!confirm('Remove ' + x.name + '? Their sessions and payments are removed too.')) return; await supabase.from('padel_players').delete().eq('id', x.id); R(); }
-  async function delSes(x) { if (!confirm('Delete this session? Those hours go back to the package.')) return; await supabase.from('padel_sessions').delete().eq('id', x.id); R(); }
+  async function delSes(x) { if (!confirm('Delete this session? Those hours go back to the package.')) return; const { error } = await supabase.from('padel_sessions').delete().eq('id', x.id); if (error) return alert(error.message); R(); }
   async function payMove(from, to, amt) { if (!(amt > 0) || !from || !to || from === to) return; await supabase.from('padel_payments').insert({ package_id: pk.id, player_id: from, to_player_id: to, amount: amt }); setPf({ from: '', to: '', amt: '' }); R(); }
   async function addExtra(e, ses) { e.preventDefault(); const by = xf.by || ses.ids[0]; if (!xf.title.trim() || !(+xf.amount > 0) || !by) return; await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: ses.s.id, title: xf.title.trim(), amount: +xf.amount, paid_by: by }); setExFor(null); setXf({ title: 'Drinks', amount: '', by: '' }); R(); }
   async function delEx(x) { if (!confirm('Remove "' + x.title + '"?')) return; await supabase.from('padel_session_extras').delete().eq('id', x.id); R(); }
   async function delPay(x) { if (!confirm('Remove this payment?')) return; await supabase.from('padel_payments').delete().eq('id', x.id); R(); }
-  async function delPk() { if (!confirm('Delete the whole package "' + pk.name + '" with all sessions and payments? This cannot be undone.')) return; await supabase.from('padel_packages').delete().eq('id', pk.id); back(); }
+  async function delPk() { if (!confirm('Delete the whole package "' + pk.name + '" with all sessions and payments? This cannot be undone.')) return; const { error } = await supabase.from('padel_packages').delete().eq('id', pk.id); if (error) return alert(error.message); back(); }
   return (
     <>
       <button className="back" onClick={back}>‹</button>
-      <div className="row"><h1>{pk.name}</h1><span className="pill">{pl.length} players</span></div>
+      <div className="row"><h1>{pk.name}</h1><span className="pill">{pl.length} players</span><button className="btn sm ghost" style={{ width: 'auto', margin: 0 }} onClick={delPk}>🗑 Delete package</button></div>
       <div className="hero">
         <div style={{ opacity: .85, fontSize: 13 }}>Hours left in package</div>
         <div className="big">{C.left} <span style={{ fontSize: 18 }}>of {+pk.total_hours} hrs</span></div>
@@ -1310,11 +1340,11 @@ function PadelDetail({ pk, tab0, add0, m, back, load }) {
       {tab === 'ses' && (<>
         {C.done && <div className="card"><b>All {+pk.total_hours} hours are used 🎉</b><div className="mut" style={{ marginTop: 4 }}>This package is full. Collect the balances in Who owes. Start a new package for the next month.</div></div>}
         {!C.done && !adding && <button className="btn" onClick={() => setAdding(true)} disabled={pl.length < 1}>+ Add session</button>}
-        {adding && <PadelSession pk={pk} pl={pl} rate={C.rate} left={C.left} done={() => { setAdding(false); R(); }} cancel={() => setAdding(false)} />}
+        {adding && <PadelSession known={known} pk={pk} pl={pl} rate={C.rate} left={C.left} done={() => { setAdding(false); R(); }} cancel={() => setAdding(false)} />}
         <h2>Sessions played</h2>
         {C.rows.length === 0 && <p className="empty">No sessions yet.</p>}
         {C.rows.map(({ s, ids, cost, each, exs, xt, eachX }) => editing === s.id ? (
-          <PadelSession key={s.id} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} done={() => { setEditing(null); R(); }} cancel={() => setEditing(null)} />
+          <PadelSession key={s.id} known={known} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} done={() => { setEditing(null); R(); }} cancel={() => setEditing(null)} />
         ) : (
           <div key={s.id} className="card">
             <div className="row"><div><b>{s.played_on}</b><div className="mut">{+s.hours} hrs · {ids.length} players</div></div><div style={{ textAlign: 'right' }}><b>{m(cost + xt)}</b><div className="mut">{m(each + eachX)} each</div></div></div>
@@ -1357,19 +1387,18 @@ function PadelDetail({ pk, tab0, add0, m, back, load }) {
       {tab === 'pl' && (<>
         {pl.map((x) => <div key={x.id} className="tx"><div className="dot">{x.name[0]?.toUpperCase()}</div><div style={{ flex: 1 }}><b>{x.name}</b><div className="mut">{x.is_payer ? 'Paid the package' : 'Player'}</div></div><button className="back" style={{ width: 28, height: 28, margin: '0 6px 0 0', fontSize: 12 }} onClick={() => renPl(x)}>✎</button>{!x.is_payer && <button className="back" style={{ width: 28, height: 28, margin: 0, fontSize: 12 }} onClick={() => delPl(x)}>✕</button>}</div>)}
         <h2>Add a player</h2>
-        <form onSubmit={addPl}><input placeholder="Name, e.g. Bilal" value={nm} onChange={(e) => setNm(e.target.value)} /><button className="btn">Add player</button></form>
+        <PlayerAdd label="Choose a player…" options={known.filter((n) => !pl.some((x) => x.name.toLowerCase() === n.toLowerCase())).map((n) => ({ key: 'n' + n, name: n }))} onPick={(o) => addPl(o.name)} />
         <button className="btn ghost" style={{ marginTop: 18 }} onClick={delPk}>Delete this package</button>
       </>)}
     </>
   );
 }
 
-function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids }) {
+function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, known = [] }) {
   const [f, setF] = useState(ses ? { played_on: ses.played_on, hours: String(+ses.hours), note: ses.note || '' } : { played_on: ymd(new Date()), hours: '2', note: '' });
   const [mx, setMx] = useState({ title: 'Drinks', amount: '', by: '' });
-  const [sel, setSel] = useState(ses ? Object.fromEntries((ids || []).map((i) => [i, true])) : {});
+  const [picked, setPicked] = useState(ses ? pl.filter((p) => (ids || []).includes(p.id)).map((p) => ({ id: p.id, name: p.name })) : []);
   const room = left + (ses ? +ses.hours : 0); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const picked = pl.filter((p) => sel[p.id]);
   const cost = (+f.hours || 0) * rate, each = picked.length ? cost / picked.length : 0;
   async function save(e) {
     e.preventDefault(); setErr('');
@@ -1378,13 +1407,21 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids }) {
     if (h > room + 0.001) return setErr(`Only ${room} hrs are available in this package.`);
     if (!picked.length) return setErr('Pick the players who played.');
     setBusy(true);
+    // new names are added to this package first
+    const res = [];
+    for (const q of picked) {
+      if (q.id) { res.push(q); continue; }
+      const { data: np, error: pe } = await supabase.from('padel_players').insert({ package_id: pk.id, name: q.name }).select().single();
+      if (pe) { setBusy(false); return setErr(pe.message); }
+      res.push({ id: np.id, name: np.name });
+    }
     let data, error;
     if (ses) { ({ error } = await supabase.from('padel_sessions').update({ played_on: f.played_on, hours: h, note: f.note || null }).eq('id', ses.id)); data = ses; if (!error) ({ error } = await supabase.from('padel_session_players').delete().eq('session_id', ses.id)); }
     else ({ data, error } = await supabase.from('padel_sessions').insert({ package_id: pk.id, played_on: f.played_on, hours: h, note: f.note || null }).select().single());
     if (error) { setBusy(false); return setErr(error.message); }
-    const { error: e2 } = await supabase.from('padel_session_players').insert(picked.map((p) => ({ session_id: data.id, player_id: p.id, package_id: pk.id })));
+    const { error: e2 } = await supabase.from('padel_session_players').insert(res.map((p) => ({ session_id: data.id, player_id: p.id, package_id: pk.id })));
     let e3 = null;
-    if (!ses && +mx.amount > 0 && picked.length) e3 = (await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: data.id, title: mx.title.trim() || 'Misc', amount: +mx.amount, paid_by: mx.by || picked[0].id })).error;
+    if (!ses && +mx.amount > 0 && picked.length) e3 = (await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: data.id, title: mx.title.trim() || 'Misc', amount: +mx.amount, paid_by: mx.by || res[0].id })).error;
     setBusy(false); if (e2 || e3) return setErr((e2 || e3).message); done();
   }
   return (
@@ -1394,8 +1431,12 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids }) {
       <div className="mut" style={{ marginBottom: 6 }}>Hours played ({room} available)</div>
       <div className="seg">{['1', '1.5', '2', '2.5', '3'].map((h) => <button type="button" key={h} className={f.hours === h ? 'on' : ''} onClick={() => setF({ ...f, hours: h })}>{h}</button>)}</div>
       <input type="number" inputMode="decimal" min="0.5" step="any" placeholder="Or type hours" value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} />
-      <div className="mut" style={{ marginBottom: 6 }}>Who played?</div>
-      {pl.map((x) => <label key={x.id} className="row" style={{ marginBottom: 8, justifyContent: 'flex-start', gap: 10 }}><input type="checkbox" style={{ width: 20, margin: 0 }} checked={!!sel[x.id]} onChange={(e) => setSel({ ...sel, [x.id]: e.target.checked })} />{x.name}{x.is_payer ? ' (paid package)' : ''}{sel[x.id] && <b style={{ marginLeft: 'auto' }}>{fmt(each)}</b>}</label>)}
+      <div className="mut" style={{ marginBottom: 6 }}>Who played? Pick from the list, or add a new name.</div>
+      {picked.map((x, i) => <div key={(x.id || 'n') + x.name} className="row" style={{ marginBottom: 6, padding: '8px 12px', borderRadius: 12, background: 'rgba(255,255,255,.06)' }}><span>{x.name}{pl.find((p) => p.id === x.id)?.is_payer ? ' (paid package)' : ''}{!x.id ? ' · new' : ''}</span><span className="row" style={{ gap: 10 }}>{picked.length > 0 && <b>{fmt(each)}</b>}<button type="button" className="back" style={{ width: 26, height: 26, margin: 0, fontSize: 11 }} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>✕</button></span></div>)}
+      <PlayerAdd label={picked.length ? 'Add another player…' : 'Choose a player…'} options={[
+        ...pl.filter((p) => !picked.some((q) => q.id === p.id)).map((p) => ({ key: 'p' + p.id, id: p.id, name: p.name })),
+        ...known.filter((n) => !pl.some((p) => p.name.toLowerCase() === n.toLowerCase()) && !picked.some((q) => q.name.toLowerCase() === n.toLowerCase())).map((n) => ({ key: 'n' + n, name: n, hint: 'new to this package' })),
+      ]} onPick={(o) => { if (o && !picked.some((q) => q.name.toLowerCase() === o.name.toLowerCase())) setPicked([...picked, { id: o.id, name: o.name }]); }} />
       {picked.length > 0 && <p className="mut" style={{ marginBottom: 8 }}>{+f.hours || 0} hrs × {fmt(rate)} = {fmt(cost)} · {fmt(each)} each for {picked.length} players</p>}
       {!ses && (<>
         <div className="mut" style={{ marginBottom: 6 }}>Misc paid by someone (drinks, balls) · optional</div>
