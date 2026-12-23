@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { padelCalc, padelFrac } from '../lib/padel';
 
 const fmt = (n) => 'PKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
 const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1196,43 +1197,6 @@ const assetsTotal = (D) => (D.assets || []).reduce((t, a) => t + assetPkr(a, D),
 const AKIND = { home: ['🏠', 'Home'], plot: ['📐', 'Plot'], property: ['🏢', 'Property'], gold: ['🪙', 'Gold'], investment: ['📈', 'Investment'], savings: ['💵', 'Savings'], other: ['📦', 'Other'] };
 const goalAsset = (D) => D.goals.filter((g) => g.in_networth !== false && (!g.user_id || g.user_id === D.profile?.id)).reduce((t, g) => t + +g.saved, 0);
 
-// each player's fraction of a session's cost: equal, or by shares / percent / amount weights
-function padelFrac(type, ws) {
-  const n = ws.length, t = ws.reduce((a, w) => a + (+w || 0), 0);
-  if (!n) return [];
-  if (type === 'equal' || !type || t <= 0) return ws.map(() => 1 / n);
-  return ws.map((w) => (+w || 0) / t);
-}
-function padelCalc(pk, pl, ss, sp, py, ex = []) {
-  const rate = +pk.total_amount / +pk.total_hours;
-  const P = Object.fromEntries(pl.map((p) => [p.id, { hours: 0, games: 0, share: 0, extra: 0, credit: 0, spent: 0, out: 0, inn: 0, net: 0 }]));
-  const payer = pl.find((p) => p.is_payer);
-  let used = 0;
-  const rows = ss.map((s) => {
-    const srows = sp.filter((x) => x.session_id === s.id);
-    const ids = srows.map((x) => x.player_id);
-    const exs = ex.filter((x) => x.session_id === s.id);
-    const fr = padelFrac(s.split_type, srows.map((x) => x.weight));
-    const cost = +s.hours * rate, each = ids.length ? cost / ids.length : 0;
-    const xt = exs.reduce((t, x) => t + +x.amount, 0), eachX = ids.length ? xt / ids.length : 0;
-    const amt = {}; ids.forEach((id, i) => { amt[id] = { court: cost * fr[i], extra: xt * fr[i], hrs: s.split_type === 'hours' ? +srows[i].weight || 0 : +s.hours }; });
-    used += +s.hours;
-    if (payer) P[payer.id].credit += cost;
-    exs.forEach((x) => { if (P[x.paid_by]) P[x.paid_by].spent += +x.amount; });
-    ids.forEach((id) => { if (P[id]) { P[id].hours += amt[id].hrs; P[id].games += 1; P[id].share += amt[id].court; P[id].extra += amt[id].extra; } });
-    return { s, ids, cost, each, exs, xt, eachX, amt, type: s.split_type || 'equal' };
-  });
-  py.forEach((x) => { const to = x.to_player_id || payer?.id; if (P[x.player_id]) P[x.player_id].out += +x.amount; if (to && P[to]) P[to].inn += +x.amount; });
-  pl.forEach((p) => { const q = P[p.id]; q.net = r2(q.credit + q.spent - q.share - q.extra + q.out - q.inn); });
-  const cr = pl.filter((p) => P[p.id].net > 0.5).map((p) => ({ id: p.id, a: P[p.id].net })).sort((x, y) => y.a - x.a);
-  const db = pl.filter((p) => P[p.id].net < -0.5).map((p) => ({ id: p.id, a: -P[p.id].net })).sort((x, y) => y.a - x.a);
-  const toCollect = r2(db.reduce((t, x) => t + x.a, 0));
-  const moves = []; let i = 0, j = 0;
-  while (i < db.length && j < cr.length) { const a = Math.min(db[i].a, cr[j].a); moves.push({ from: db[i].id, to: cr[j].id, amt: r2(a) }); db[i].a -= a; cr[j].a -= a; if (db[i].a < 0.5) i++; if (cr[j].a < 0.5) j++; }
-  const left = Math.max(r2(+pk.total_hours - used), 0);
-  return { rate, P, rows, used: r2(used), left, payer, toCollect, moves, done: left <= 0 };
-}
-
 function PlayerAdd({ options, onPick, label = 'Add a player…' }) {
   const [nw, setNw] = useState(false); const [t, setT] = useState('');
   const go = () => { if (t.trim()) { onPick({ name: t.trim() }); setT(''); setNw(false); } };
@@ -1313,7 +1277,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
 }
 
 function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
-  const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [openS, setOpenS] = useState(null); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
+  const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [openS, setOpenS] = useState(null); const [shareOpen, setShareOpen] = useState(false); const [tok, setTok] = useState(pk.share_token || null); const [copied, setCopied] = useState(false); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
   const [pf, setPf] = useState({ from: '', to: '', amt: '' });
   const L = useCallback(async () => {
@@ -1339,11 +1303,25 @@ function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
   async function addExtra(e, ses) { e.preventDefault(); const by = xf.by || ses.ids[0]; if (!xf.title.trim() || !(+xf.amount > 0) || !by) return; await supabase.from('padel_session_extras').insert({ package_id: pk.id, session_id: ses.s.id, title: xf.title.trim(), amount: +xf.amount, paid_by: by }); setExFor(null); setXf({ title: 'Drinks', amount: '', by: '' }); R(); }
   async function delEx(x) { if (!confirm('Remove "' + x.title + '"?')) return; await supabase.from('padel_session_extras').delete().eq('id', x.id); R(); }
   async function delPay(x) { if (!confirm('Remove this payment?')) return; await supabase.from('padel_payments').delete().eq('id', x.id); R(); }
+  const shareUrl = tok ? window.location.origin + '/p/' + tok : '';
+  async function makeLink() { const t = crypto.randomUUID(); const { error } = await supabase.from('padel_packages').update({ share_token: t }).eq('id', pk.id); if (error) return alert(error.message); setTok(t); }
+  async function stopLink() { if (!confirm('Stop sharing? The current link will stop working for everyone.')) return; const { error } = await supabase.from('padel_packages').update({ share_token: null }).eq('id', pk.id); if (error) return alert(error.message); setTok(null); }
+  async function copyLink() { try { if (navigator.share) { await navigator.share({ title: pk.name + ' · Padel Split', url: shareUrl }); return; } } catch { return; } try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', shareUrl); } }
   async function delPk() { if (!confirm('Delete the whole package "' + pk.name + '" with all sessions and payments? This cannot be undone.')) return; const { error } = await supabase.from('padel_packages').delete().eq('id', pk.id); if (error) return alert(error.message); back(); }
   return (
     <>
       <button className="back" onClick={back}>‹</button>
       <div className="row"><h1>{pk.name}</h1><span className="pill">{pl.length} players</span><button className="btn sm ghost" style={{ width: 'auto', margin: 0 }} onClick={delPk}>🗑 Delete package</button></div>
+      <div className="row" style={{ marginBottom: 10 }}><button className="btn sm ghost" style={{ width: 'auto', margin: 0 }} onClick={() => setShareOpen(!shareOpen)}>🔗 {tok ? 'Share link' : 'Share (view-only)'}</button></div>
+      {shareOpen && (
+        <div className="card">
+          {!tok ? (<><b>View-only link</b><p className="mut" style={{ margin: '6px 0 10px' }}>Anyone with the link can see the full padel adjustment, hours, sessions and who owes what. No login needed. They cannot change anything.</p><button className="btn" onClick={makeLink}>Create link</button></>) : (<>
+            <b>Anyone with this link can view (not edit)</b>
+            <input readOnly value={shareUrl} onFocus={(e) => e.target.select()} style={{ marginTop: 10, fontSize: 13 }} />
+            <div className="row" style={{ gap: 8 }}><button className="btn sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Share / Copy link'}</button><button className="btn sm ghost" onClick={stopLink}>Stop sharing</button></div>
+            <p className="mut" style={{ marginTop: 8 }}>Stop sharing turns the link off. Creating a new link later gives a different address.</p>
+          </>)}
+        </div>)}
       <div className="hero">
         <div style={{ opacity: .85, fontSize: 13 }}>Hours left in package</div>
         <div className="big">{C.left} <span style={{ fontSize: 18 }}>of {+pk.total_hours} hrs</span></div>
