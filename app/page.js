@@ -1360,7 +1360,7 @@ function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
         <h2>Sessions played</h2>
         {C.rows.length === 0 && <p className="empty">No sessions yet.</p>}
         {C.rows.map(({ s, ids, cost, each, exs, xt, eachX, amt, type }) => editing === s.id ? (
-          <PadelSession key={s.id} known={known} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} spRows={sp.filter((x) => x.session_id === s.id)} done={() => { setEditing(null); R(); }} cancel={() => setEditing(null)} />
+          <PadelSession key={s.id} known={known} pk={pk} pl={pl} rate={C.rate} left={C.left} ses={s} ids={ids} spRows={sp.filter((x) => x.session_id === s.id)} xtra={xt} done={() => { setEditing(null); R(); }} cancel={() => setEditing(null)} />
         ) : (
           <div key={s.id} className="card">
             <div className="row"><div><b>{s.played_on}</b><div className="mut">{+s.hours} hrs · {ids.length} players</div></div><div style={{ textAlign: 'right' }}><b style={{ fontSize: 20 }}>{m(cost + xt)}</b><div className="mut">session total</div></div></div>
@@ -1415,7 +1415,7 @@ function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
   );
 }
 
-function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [], known = [] }) {
+function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [], xtra = 0, known = [] }) {
   const [f, setF] = useState(ses ? { played_on: ses.played_on, hours: String(+ses.hours), note: ses.note || '' } : { played_on: ymd(new Date()), hours: '2', note: '' });
   const [mx, setMx] = useState({ title: 'Drinks', amount: '', by: '' });
   const [picked, setPicked] = useState(ses ? pl.filter((p) => (ids || []).includes(p.id)).map((p) => ({ id: p.id, name: p.name, v: spRows.find((r) => r.player_id === p.id)?.weight ?? '' })) : []);
@@ -1423,7 +1423,7 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [],
   const room = left + (ses ? +ses.hours : 0); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const cost = (+f.hours || 0) * rate;
   const fr = padelFrac(type, picked.map((x) => x.v));
-  const mxAmt = !ses && +mx.amount > 0 ? +mx.amount : 0, mxName = (mx.title || 'Misc').trim() || 'Misc';
+  const mxAmt = !ses && +mx.amount > 0 ? +mx.amount : 0, xTot = ses ? +xtra || 0 : mxAmt, mxName = ses ? 'Drinks / misc' : (mx.title || 'Misc').trim() || 'Misc';
   async function save(e) {
     e.preventDefault(); setErr(''); setBusy(true);
     try { await save2(); } catch (x) { setErr('Could not save: ' + (x?.message || x)); } finally { setBusy(false); }
@@ -1438,7 +1438,7 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [],
     if (type === 'shares' && tw <= 0) return setErr('Enter at least one share.');
     if (type === 'hours' && (picked.some((x) => !(+x.v > 0) || +x.v > h + 0.001))) return setErr('Enter hours for every player (more than 0 and not more than ' + h + ').');
     if (type === 'percent' && Math.abs(tw - 100) > 0.01) return setErr('Percentages must add up to 100 (now ' + r2(tw) + ').');
-    if (type === 'exact' && Math.abs(tw - cost) > 1) return setErr('Amounts must add up to the court cost ' + fmt(cost) + ' (now ' + fmt(tw) + ').');
+    if (type === 'exact' && Math.abs(tw - (cost + xTot)) > 1) return setErr('Amounts must add up to the session total ' + fmt(cost + xTot) + ' (court + drinks). Now ' + fmt(tw) + '.');
     setBusy(true);
     // new names are added to this package first
     const res = [];
@@ -1467,11 +1467,11 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [],
       {+f.hours > 0 && <div className="mut" style={{ marginBottom: 6 }}>Who played? Pick from the list, or add a new name.</div>}
       {picked.length > 0 && (<>
         <div className="seg" style={{ marginBottom: 6 }}>{[['equal', 'Equal'], ['hours', 'Hours'], ['shares', 'Shares'], ['percent', '%'], ['exact', 'Amount']].map(([k, l]) => <button type="button" key={k} className={type === k ? 'on' : ''} onClick={() => { setType(k); if (k === 'hours') setPicked(picked.map((q) => ({ ...q, v: f.hours }))); else if (type === 'hours') setPicked(picked.map((q) => ({ ...q, v: '' }))); }}>{l}</button>)}</div>
-        {type !== 'equal' && <p className="mut" style={{ marginBottom: 8 }}>{{ hours: 'Enter the hours each player played (up to ' + (+f.hours || 0) + '). Cost is split by hours played', shares: 'Enter shares, e.g. 2 for someone who played double', percent: 'Percentages must add up to 100', exact: 'Amounts must add up to the court cost ' + fmt(cost) }[type]}. Drinks/misc follow the same ratio.</p>}
+        {type !== 'equal' && <p className="mut" style={{ marginBottom: 8 }}>{{ hours: 'Enter the hours each player played (up to ' + (+f.hours || 0) + '). Cost is split by hours played', shares: 'Enter shares, e.g. 2 for someone who played double', percent: 'Percentages must add up to 100', exact: 'Enter what each person pays in total (court + drinks). Must add up to ' + fmt(cost + xTot) }[type]}{type === 'exact' ? '' : '. Drinks/misc follow the same ratio'}.</p>}
       </>)}
       {picked.map((x, i) => <div key={(x.id || 'n') + x.name} className="row" style={{ marginBottom: 6, padding: '8px 12px', borderRadius: 12, background: 'rgba(255,255,255,.06)', gap: 8 }}><span style={{ flex: 1 }}>{x.name}{pl.find((p) => p.id === x.id)?.is_payer ? ' · paid package' : ''}{!x.id ? ' · new' : ''}</span>
         {type !== 'equal' && <input style={{ width: 78, margin: 0, padding: 8 }} type="number" inputMode="decimal" step="any" min="0" placeholder={type === 'shares' ? 'shares' : type === 'percent' ? '%' : type === 'hours' ? 'hrs' : 'PKR'} value={x.v ?? ''} onChange={(e) => setPicked(picked.map((q, j) => (j === i ? { ...q, v: e.target.value } : q)))} />}
-        <b style={{ minWidth: 76, textAlign: 'right' }}>{fmt((cost + mxAmt) * (fr[i] || 0))}</b>
+        <b style={{ minWidth: 76, textAlign: 'right' }}>{fmt((cost + xTot) * (fr[i] || 0))}</b>
         <button type="button" className="back" style={{ width: 26, height: 26, margin: 0, fontSize: 11 }} onClick={() => setPicked(picked.filter((_, j) => j !== i))}>✕</button></div>)}
       {+f.hours > 0 && <PlayerAdd label={picked.length ? 'Add another player…' : 'Choose a player…'} options={[
         ...pl.filter((p) => !picked.some((q) => q.id === p.id)).map((p) => ({ key: 'p' + p.id, id: p.id, name: p.name })),
@@ -1485,9 +1485,9 @@ function PadelSession({ pk, pl, rate, left, done, cancel, ses, ids, spRows = [],
       {picked.length > 0 && (
         <div style={{ margin: '4px 0 12px', padding: '12px 14px', borderRadius: 14, background: 'rgba(92,242,200,.08)', border: '1px solid rgba(92,242,200,.25)' }}>
           <div className="row mut"><span>Court · {+f.hours || 0} hrs × {fmt(rate)}</span><span>{fmt(cost)}</span></div>
-          {mxAmt > 0 && <div className="row mut" style={{ marginTop: 4 }}><span>{mxName}</span><span>{fmt(mxAmt)}</span></div>}
-          <div className="row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.12)' }}><b>Session total</b><b style={{ fontSize: 20 }}>{fmt(cost + mxAmt)}</b></div>
-          {type === 'equal' && <div className="mut" style={{ marginTop: 4, textAlign: 'right' }}>{fmt((cost + mxAmt) / picked.length)} each · {picked.length} players</div>}
+          {xTot > 0 && <div className="row mut" style={{ marginTop: 4 }}><span>{mxName}</span><span>{fmt(xTot)}</span></div>}
+          <div className="row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.12)' }}><b>Session total</b><b style={{ fontSize: 20 }}>{fmt(cost + xTot)}</b></div>
+          {type === 'equal' && <div className="mut" style={{ marginTop: 4, textAlign: 'right' }}>{fmt((cost + xTot) / picked.length)} each · {picked.length} players</div>}
         </div>)}
       {picked.length > 0 && <input placeholder="Note (optional)" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />}
       {err && <div className="err">{err}</div>}
