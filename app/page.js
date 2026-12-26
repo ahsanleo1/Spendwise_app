@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import { padelCalc, padelFrac } from '../lib/padel';
+import { padelCalc, padelFrac, padelCombine } from '../lib/padel';
 
 const fmt = (n) => 'PKR ' + Math.round(Number(n || 0)).toLocaleString('en-US');
 const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1237,16 +1237,15 @@ function Toast({ t, onUndo, onClose }) {
 function PadelAll({ D, m, back, load }) {
   const pk = [...(D.pad?.packages || [])].sort((a, b) => ((a.paid_on || '') + (a.created_at || '')).localeCompare((b.paid_on || '') + (b.created_at || '')));
   const [sel, setSel] = useState(null); const [open, setOpen] = useState(null); const [busy, setBusy] = useState(false); const [toast, setToast] = useState(null);
+  const [tok, setTok] = useState(null); const [shareOpen, setShareOpen] = useState(false); const [copied, setCopied] = useState(false);
+  useEffect(() => { supabase.from('padel_all_shares').select('share_token').maybeSingle().then(({ data }) => setTok(data?.share_token || null)); }, []);
+  const shareUrl = tok && typeof window !== 'undefined' ? window.location.origin + '/pa/' + tok : '';
+  async function makeLink() { const t = crypto.randomUUID(); const { data: u } = await supabase.auth.getUser(); const { error } = await supabase.from('padel_all_shares').upsert({ owner_id: u.user.id, share_token: t }); if (error) return alert(error.message); setTok(t); }
+  async function stopLink() { if (!confirm('Stop sharing? The current link will stop working for everyone.')) return; const { error } = await supabase.from('padel_all_shares').delete().not('owner_id', 'is', null); if (error) return alert(error.message); setTok(null); }
+  async function copyLink() { try { if (navigator.share) { await navigator.share({ title: 'Padel Split · all packages', url: shareUrl }); return; } } catch { return; } try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', shareUrl); } }
   const on = (id) => !sel || sel.includes(id);
   const per = pk.map((k) => { const f = (a) => (a || []).filter((x) => x.package_id === k.id); const pl = f(D.pad.players); const C = padelCalc(k, pl, f(D.pad.sessions), f(D.pad.sp), f(D.pad.pays), f(D.pad.extras), f(D.pad.pkpay)); return { k, pl, C }; });
-  const key = (n) => (n || '').trim().toLowerCase();
-  const names = {}; const net = {}; const by = {};
-  per.filter((x) => on(x.k.id)).forEach(({ k, pl, C }) => pl.forEach((q) => { const kk = key(q.name); names[kk] = names[kk] || q.name; const v = C.P[q.id]?.net || 0; net[kk] = (net[kk] || 0) + v; (by[kk] = by[kk] || []).push({ k, v, q }); }));
-  const ppl = Object.keys(net).filter((n) => Math.abs(net[n]) > 0.5 || (by[n] || []).some((x) => Math.abs(x.v) > 0.5)).sort((a, b) => net[a] - net[b]);
-  const cr = ppl.filter((n) => net[n] > 0.5).map((n) => ({ n, a: net[n] })).sort((x, y) => y.a - x.a);
-  const db = ppl.filter((n) => net[n] < -0.5).map((n) => ({ n, a: -net[n] })).sort((x, y) => y.a - x.a);
-  const moves = []; { let i = 0, j = 0; while (i < db.length && j < cr.length) { const a = Math.min(db[i].a, cr[j].a); moves.push({ from: db[i].n, to: cr[j].n, amt: r2(a) }); db[i].a -= a; cr[j].a -= a; if (db[i].a < 0.5) i++; if (cr[j].a < 0.5) j++; } }
-  const owed = r2(cr.reduce((t, x) => t + x.a, 0));
+  const { key, names, net, by, ppl, moves, owed, nOwe } = padelCombine(per.filter((x) => on(x.k.id)));
   const fmt = (v) => Math.round(v).toLocaleString('en-US');
   async function markPaid(mv) {
     setBusy(true);
@@ -1264,12 +1263,14 @@ function PadelAll({ D, m, back, load }) {
   const undo = async () => { const t = toast; setToast(null); if (t?.undo) { await t.undo(); await load(); } };
   const waText = (n) => 'Hi ' + names[n] + ', for padel you ' + (net[n] < 0 ? 'owe Rs ' + fmt(-net[n]) : 'are owed Rs ' + fmt(net[n])) + ' across ' + by[n].filter((x) => Math.abs(x.v) > 0.5).length + ' package(s): ' + by[n].filter((x) => Math.abs(x.v) > 0.5).map((x) => x.k.name + ' ' + (x.v < 0 ? '' : '-') + fmt(Math.abs(x.v))).join(' · ');
   return (<>
-    <button className="back" onClick={back}>‹</button><h1>All packages</h1><p className="mut" style={{ margin: '4px 0 12px' }}>Combined who-owes-whom. Payments clear the oldest package first.</p>
+    <button className="back" onClick={back}>‹</button><div className="row"><h1>All packages</h1><button className="btn sm ghost" style={{ width: 'auto', margin: 0 }} onClick={() => setShareOpen(!shareOpen)}>🔗 Share</button></div>
+    {shareOpen && <div className="card"><b>Share all packages (view-only)</b><p className="mut" style={{ margin: '4px 0 10px' }}>Anyone with the link sees the combined who-owes-whom, always up to date. They cannot edit and need no login.</p>
+      {!tok ? <button className="btn sm" onClick={makeLink}>Create link</button> : (<><input readOnly value={shareUrl} onFocus={(e) => e.target.select()} /><div className="row" style={{ gap: 8 }}><button className="btn sm" onClick={copyLink}>{copied ? 'Copied ✓' : 'Share / Copy link'}</button><button className="btn sm ghost" onClick={stopLink}>Stop sharing</button></div></>)}</div>}<p className="mut" style={{ margin: '4px 0 12px' }}>Combined who-owes-whom. Payments clear the oldest package first.</p>
     <div style={{ margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
       <button className={'btn sm' + (!sel ? '' : ' ghost')} style={{ width: 'auto', margin: 0 }} onClick={() => setSel(null)}>All ({pk.length})</button>
       {pk.map((k) => <button key={k.id} className={'btn sm' + (sel && sel.includes(k.id) ? '' : ' ghost')} style={{ width: 'auto', margin: 0 }} onClick={() => setSel(sel ? (sel.includes(k.id) ? (sel.length === 1 ? null : sel.filter((x) => x !== k.id)) : [...sel, k.id]) : [k.id])}>{k.name}</button>)}
     </div>
-    <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Still to collect across {sel ? sel.length : pk.length} package{(sel ? sel.length : pk.length) === 1 ? '' : 's'}</div><div className="big">{m(owed)}</div><div style={{ fontSize: 13, marginTop: 4 }}>{db.length} {db.length === 1 ? 'person owes' : 'people owe'}</div></div>
+    <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Still to collect across {sel ? sel.length : pk.length} package{(sel ? sel.length : pk.length) === 1 ? '' : 's'}</div><div className="big">{m(owed)}</div><div style={{ fontSize: 13, marginTop: 4 }}>{nOwe} {nOwe === 1 ? 'person owes' : 'people owe'}</div></div>
     {ppl.length === 0 && <p className="empty">Everyone is cleared. 🎉</p>}
     {ppl.length > 0 && <div className="card"><b>Who owes whom</b>
       {ppl.map((n) => <div key={n}><button type="button" className="row" style={{ width: '100%', background: 'none', border: 0, color: 'inherit', padding: '10px 0', textAlign: 'left' }} onClick={() => setOpen(open === n ? null : n)}><span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span className="dot">{names[n][0]?.toUpperCase()}</span><span><b>{names[n]}</b><div className="mut">{by[n].filter((x) => Math.abs(x.v) > 0.5).length} package{by[n].filter((x) => Math.abs(x.v) > 0.5).length === 1 ? '' : 's'} {open === n ? '▴' : '▾'}</div></span></span><b className={net[n] > 0.5 ? 'pos' : net[n] < -0.5 ? 'neg' : ''}>{net[n] > 0.5 ? 'gets ' + m(net[n]) : net[n] < -0.5 ? 'owes ' + m(-net[n]) : 'settled'}</b></button>
