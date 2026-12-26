@@ -19,7 +19,7 @@ export default function SharedPadel() {
   if (!d) return <div className="app"><h1>🎾 Padel Split</h1><p className="empty">This link is not active. Ask the owner for a new link.</p></div>;
 
   const pk = d.package;
-  const C = padelCalc(pk, d.players, d.sessions, d.session_players, d.payments, d.extras);
+  const C = padelCalc(pk, d.players, d.sessions, d.session_players, d.payments, d.extras, d.package_payments || null);
   const nameOf = (id) => d.players.find((x) => x.id === id)?.name || '?';
   const cleared = C.done && C.toCollect <= 0.5;
 
@@ -31,6 +31,7 @@ export default function SharedPadel() {
         <div className="big">{C.left} <span style={{ fontSize: 18 }}>of {+pk.total_hours} hrs</span></div>
         <div className="bar" style={{ margin: '8px 0' }}><i style={{ width: Math.min(100, (C.used / +pk.total_hours) * 100) + '%' }} /></div>
         <div className="row" style={{ fontSize: 13, opacity: .92 }}><span>{m(pk.total_amount)} paid upfront by {C.payer?.name || '?'}</span><span>{m(C.rate)}/hr</span></div>
+        {C.unpaid > 0.5 && <div style={{ fontSize: 13, marginTop: 6 }}>{C.paid <= 0 ? '○ Package not paid yet' : '◐ Partly paid: ' + m(C.paid) + ' of ' + m(pk.total_amount)} · {m(C.unpaid)} still to pay the venue</div>}
         <div style={{ fontSize: 13, marginTop: 6, fontWeight: 700 }}>{cleared ? '✓ Package complete and everyone is cleared' : C.done ? 'All hours used · still to collect ' + m(C.toCollect) : 'To collect so far ' + m(C.toCollect)}</div>
       </div>
       <div className="seg">{[['bal', 'Who owes'], ['ses', 'Sessions'], ['pay', 'Payments']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
