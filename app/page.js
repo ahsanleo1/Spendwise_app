@@ -1217,14 +1217,17 @@ function PlayerAdd({ options, onPick, label = 'Add a player…' }) {
 const uniqNames = (arr) => { const seen = new Set(); return arr.filter((n) => { const k = n.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }); };
 
 function Swipe({ left, right, children }) {
-  const [x, setX] = useState(0); const st = useRef(null); const W = 96;
+  const [x, setX] = useState(0); const [drag, setDrag] = useState(false); const st = useRef(null); const W = 92, FULL = 170;
   const down = (e) => { st.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, b: x, lock: null }; };
-  const move = (e) => { const t = st.current; if (!t) return; const dx = e.touches[0].clientX - t.x, dy = e.touches[0].clientY - t.y; if (t.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) t.lock = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; if (t.lock !== 'h') return; setX(Math.max(right ? -W : 0, Math.min(left ? W : 0, t.b + dx))); };
-  const up = () => { const t = st.current; st.current = null; if (!t || t.lock !== 'h') return; setX(x > W / 2 ? W : x < -W / 2 ? -W : 0); };
-  const fire = (f) => { setX(0); f(); };
-  const bt = (c, side, a) => a && <button type="button" onClick={() => fire(a.fn)} style={{ position: 'absolute', top: 0, bottom: 10, [side]: 0, width: W, border: 0, borderRadius: 18, color: '#fff', fontWeight: 700, background: c }}>{a.label}</button>;
-  return (<div style={{ position: 'relative' }}>{bt('rgba(92,242,200,.35)', 'left', left)}{bt('rgba(255,122,128,.45)', 'right', right)}
-    <div onTouchStart={down} onTouchMove={move} onTouchEnd={up} style={{ transform: 'translateX(' + x + 'px)', transition: st.current ? 'none' : 'transform .2s', position: 'relative', touchAction: 'pan-y' }}>{children}</div></div>);
+  const move = (e) => { const t = st.current; if (!t) return; const dx = e.touches[0].clientX - t.x, dy = e.touches[0].clientY - t.y; if (t.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) { t.lock = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v'; if (t.lock === 'h') setDrag(true); } if (t.lock !== 'h') return; let v = t.b + dx; if ((v > 0 && !left) || (v < 0 && !right)) v = 0; const a = Math.abs(v); const e2 = a > W ? W + (a - W) * 0.35 : a; setX(Math.sign(v) * e2); };
+  const fire = (f) => { setX(0); setTimeout(f, 180); };
+  const up = () => { const t = st.current; st.current = null; setDrag(false); if (!t || t.lock !== 'h') return; if (x > FULL * 0.62 && left) return fire(left.fn); if (x < -FULL * 0.62 && right) return fire(right.fn); setX(x > W * 0.5 ? W : x < -W * 0.5 ? -W : 0); };
+  const k = Math.min(Math.abs(x) / W, 1);
+  const lay = (side, g, a) => a && <button type="button" onClick={() => fire(a.fn)} style={{ position: 'absolute', top: 0, bottom: 10, left: 0, right: 0, border: 0, borderRadius: 18, background: g, color: '#fff', fontWeight: 700, fontSize: 15, display: 'flex', alignItems: 'center', justifyContent: side === 'l' ? 'flex-start' : 'flex-end', padding: '0 22px', opacity: (side === 'l' ? x > 0 : x < 0) ? k : 0, pointerEvents: (side === 'l' ? x > 0 : x < 0) ? 'auto' : 'none' }}><span style={{ transform: 'scale(' + (0.85 + 0.15 * k) + ')', textShadow: '0 0 14px rgba(255,255,255,.6)' }}>{a.label}</span></button>;
+  return (<div style={{ position: 'relative' }}>
+    {lay('l', 'linear-gradient(90deg, rgba(92,242,200,.75), rgba(156,143,240,.35) 55%, rgba(156,143,240,0))', left)}
+    {lay('r', 'linear-gradient(270deg, rgba(255,122,128,.8), rgba(255,122,182,.35) 55%, rgba(255,122,182,0))', right)}
+    <div onTouchStart={down} onTouchMove={move} onTouchEnd={up} style={{ transform: 'translateX(' + x + 'px)', transition: drag ? 'none' : 'transform .38s cubic-bezier(.2,.9,.25,1.1)', position: 'relative', touchAction: 'pan-y', filter: k > 0 ? 'saturate(' + (1 + 0.3 * k) + ')' : 'none' }}>{children}</div></div>);
 }
 function Toast({ t, onUndo, onClose }) {
   useEffect(() => { if (!t) return; const id = setTimeout(onClose, 6000); return () => clearTimeout(id); }, [t]); // eslint-disable-line
@@ -1270,7 +1273,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
       {err && <div className="err">{err}</div>}
       {!ready && <p className="empty">Loading packages…</p>}
       {ready && list.length === 0 && <p className="empty">No packages yet. Create one below.</p>}
-      {list.map((p) => <Swipe key={p.id} left={{ label: '💰 Pay', fn: () => { setPay0(true); setCur(p); } }} right={{ label: '🗑 Delete', fn: () => delPkg(p) }}><div className="row" style={{ gap: 8, alignItems: 'stretch' }}><button className="menu" style={{ flex: 1 }} onClick={() => setCur(p)}><span className="dot">🎾</span><span style={{ flex: 1 }}><b>{p.name}</b><br /><span className="mut">{m(p.total_amount)} · {+p.total_hours} hrs{(() => { const pa = (D.pad?.pkpay || []).filter((z) => z.package_id === p.id).reduce((t, z) => t + +z.amount, 0); return pa >= +p.total_amount - 0.5 ? '' : pa <= 0 ? ' · not paid yet' : ' · ' + Math.round(pa).toLocaleString('en-US') + ' paid'; })()}</span></span>›</button><button className="btn sm ghost" style={{ width: 'auto', margin: '0 0 10px' }} onClick={() => delPkg(p)}>🗑 Delete</button></div></Swipe>)}
+      {list.map((p) => <Swipe key={p.id} left={{ label: '💰 Pay', fn: () => { setPay0(true); setCur(p); } }} right={{ label: '🗑 Delete', fn: () => delPkg(p) }}><div className="row" style={{ gap: 8, alignItems: 'stretch' }}><button className="menu" style={{ flex: 1 }} onClick={() => setCur(p)}><span className="dot">🎾</span><span style={{ flex: 1 }}><b>{p.name}</b><br /><span className="mut">{m(p.total_amount)} · {+p.total_hours} hrs{(() => { const pa = (D.pad?.pkpay || []).filter((z) => z.package_id === p.id).reduce((t, z) => t + +z.amount, 0); return pa >= +p.total_amount - 0.5 ? '' : pa <= 0 ? ' · not paid yet' : ' · ' + Math.round(pa).toLocaleString('en-US') + ' paid'; })()}</span></span>›</button></div></Swipe>)}
       <h2>New package</h2>
       <form onSubmit={create}>
         <input placeholder="Name, e.g. December package" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
