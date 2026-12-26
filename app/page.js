@@ -1234,11 +1234,12 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
     const { data, error } = await supabase.from('padel_packages').insert({ name: f.name, total_amount: +f.amount, total_hours: +f.hours, paid_on: f.paid_on }).select().single();
     if (error) { setBusy(false); return setErr(error.message); }
     const paidNow = f.upfront === 'full' ? +f.amount : f.upfront === 'partial' ? +f.part : 0;
-    if (paidNow > 0) { const { error: e0 } = await supabase.from('padel_package_payments').insert({ package_id: data.id, amount: paidNow, paid_on: f.paid_on }); if (e0) { setBusy(false); return setErr(e0.message); } }
     const payer = f.payer.trim() || me;
     const others = uniqNames(f.others).filter((x) => x.toLowerCase() !== payer.toLowerCase());
-    const { error: e2 } = await supabase.from('padel_players').insert([payer, ...others].map((n, i) => ({ package_id: data.id, name: n, is_payer: i === 0 })));
-    setBusy(false); if (e2) return setErr(e2.message);
+    const { data: pls, error: e2 } = await supabase.from('padel_players').insert([payer, ...others].map((n, i) => ({ package_id: data.id, name: n, is_payer: i === 0 }))).select();
+    if (e2) { setBusy(false); return setErr(e2.message); }
+    if (paidNow > 0) { const pid = (pls || []).find((x) => x.is_payer)?.id; const { error: e0 } = await supabase.from('padel_package_payments').insert({ package_id: data.id, amount: paidNow, paid_on: f.paid_on, paid_by: pid }); if (e0) { setBusy(false); return setErr(e0.message); } }
+    setBusy(false);
     setF(blank); setNewPayer(false); await L(); load(); setCur(data);
   }
   async function delPkg(p) {
@@ -1290,7 +1291,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
 function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
   const [pl, setPl] = useState([]); const [ss, setSs] = useState([]); const [sp, setSp] = useState([]); const [py, setPy] = useState([]); const [ex, setEx] = useState([]); const [exFor, setExFor] = useState(null); const [openS, setOpenS] = useState(null); const [shareOpen, setShareOpen] = useState(false); const [tok, setTok] = useState(pk.share_token || null); const [copied, setCopied] = useState(false); const [xf, setXf] = useState({ title: 'Drinks', amount: '', by: '' });
   const [tab, setTab] = useState(tab0 || 'ses'); const [adding, setAdding] = useState(!!add0); const [editing, setEditing] = useState(null); const [nm, setNm] = useState('');
-  const [pf, setPf] = useState({ from: '', to: '', amt: '' }); const [pp, setPp] = useState([]); const [ppOpen, setPpOpen] = useState(false); const [ppF, setPpF] = useState({ amt: '', on: ymd(new Date()) });
+  const [pf, setPf] = useState({ from: '', to: '', amt: '' }); const [pp, setPp] = useState([]); const [ppOpen, setPpOpen] = useState(false); const [ppF, setPpF] = useState({ amt: '', on: ymd(new Date()), by: '' });
   const L = useCallback(async () => {
     const [a, b, c, d, e5, e6] = await Promise.all([
       supabase.from('padel_players').select('*').eq('package_id', pk.id).order('created_at'),
@@ -1319,7 +1320,7 @@ function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
   async function makeLink() { const t = crypto.randomUUID(); const { error } = await supabase.from('padel_packages').update({ share_token: t }).eq('id', pk.id); if (error) return alert(error.message); setTok(t); }
   async function stopLink() { if (!confirm('Stop sharing? The current link will stop working for everyone.')) return; const { error } = await supabase.from('padel_packages').update({ share_token: null }).eq('id', pk.id); if (error) return alert(error.message); setTok(null); }
   async function copyLink() { try { if (navigator.share) { await navigator.share({ title: pk.name + ' · Padel Split', url: shareUrl }); return; } } catch { return; } try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { prompt('Copy this link', shareUrl); } }
-  async function addPkPay(e) { e.preventDefault(); const a = +ppF.amt; if (!(a > 0)) return; if (a > C.unpaid + 0.01) return alert('Only ' + Math.round(C.unpaid).toLocaleString('en-US') + ' is left to pay on this package.'); const { error } = await supabase.from('padel_package_payments').insert({ package_id: pk.id, amount: a, paid_on: ppF.on }); if (error) return alert(error.message); setPpF({ amt: '', on: ymd(new Date()) }); setPpOpen(false); R(); }
+  async function addPkPay(e) { e.preventDefault(); const a = +ppF.amt; if (!(a > 0)) return; if (a > C.unpaid + 0.01) return alert('Only ' + Math.round(C.unpaid).toLocaleString('en-US') + ' is left to pay on this package.'); const { error } = await supabase.from('padel_package_payments').insert({ package_id: pk.id, amount: a, paid_on: ppF.on, paid_by: ppF.by || C.payer?.id || null }); if (error) return alert(error.message); setPpF({ amt: '', on: ymd(new Date()), by: '' }); setPpOpen(false); R(); }
   async function delPkPay(z) { if (!confirm('Remove this package payment of ' + Math.round(z.amount).toLocaleString('en-US') + '?')) return; const { error } = await supabase.from('padel_package_payments').delete().eq('id', z.id); if (error) return alert(error.message); R(); }
   async function delPk() { if (!confirm('Delete the whole package "' + pk.name + '" with all sessions and payments? This cannot be undone.')) return; const { error } = await supabase.from('padel_packages').delete().eq('id', pk.id); if (error) return alert(error.message); back(); }
   return (
@@ -1347,10 +1348,10 @@ function PadelDetail({ pk, tab0, add0, m, back, load, known = [] }) {
         <div className="row"><b>Package payment</b><span className="pill" style={{ background: C.unpaid <= 0.5 ? 'rgba(92,242,200,.18)' : C.paid <= 0 ? 'rgba(255,122,128,.18)' : 'rgba(255,194,102,.18)' }}>{C.unpaid <= 0.5 ? '✓ Paid in full' : C.paid <= 0 ? '○ Not paid yet' : '◐ Partly paid'}</span></div>
         <div className="bar" style={{ margin: '10px 0 6px' }}><i style={{ width: Math.min(100, (C.paid / +pk.total_amount) * 100) + '%' }} /></div>
         <div className="row"><span className="pos">Paid {m(C.paid)}</span><span className={C.unpaid > 0.5 ? 'neg' : 'pos'}>{C.unpaid > 0.5 ? 'Still to pay ' + m(C.unpaid) : 'Nothing left'}</span></div>
-        {pp.map((z) => <div key={z.id} className="row mut" style={{ marginTop: 6 }}><span>{C.payer?.name || 'Payer'} paid {m(z.amount)} · {z.paid_on}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delPkPay(z)}>✕</button></div>)}
+        {pp.map((z) => <div key={z.id} className="row mut" style={{ marginTop: 6 }}><span>{(pl.find((x) => x.id === z.paid_by) || C.payer)?.name || 'Payer'} paid {m(z.amount)} to {pk.name} · {z.paid_on}</span><button className="back" style={{ width: 24, height: 24, margin: 0, fontSize: 11 }} onClick={() => delPkPay(z)}>✕</button></div>)}
         {C.unpaid > 0.5 && !ppOpen && <button className="btn sm ghost" style={{ width: 'auto', margin: '10px 0 0' }} onClick={() => setPpOpen(true)}>+ Add payment</button>}
-        {ppOpen && <form onSubmit={addPkPay} style={{ marginTop: 10 }}><input type="number" inputMode="decimal" min="1" step="any" max={C.unpaid} placeholder={'Amount (up to ' + Math.round(C.unpaid).toLocaleString('en-US') + ')'} value={ppF.amt} onChange={(e) => setPpF({ ...ppF, amt: e.target.value })} required /><input type="date" value={ppF.on} onChange={(e) => setPpF({ ...ppF, on: e.target.value })} /><div className="row" style={{ gap: 8 }}><button className="btn sm">Save payment</button><button type="button" className="btn sm ghost" onClick={() => setPpOpen(false)}>Cancel</button></div></form>}
-        {C.unpaid > 0.5 && <p className="mut" style={{ margin: '8px 0 0' }}>Players owe {C.payer?.name || 'the payer'} only for the part already paid. The rest is still due to the venue.</p>}
+        {ppOpen && <form onSubmit={addPkPay} style={{ marginTop: 10 }}><div className="mut" style={{ marginBottom: 4 }}>Paid by → to {pk.name}</div><select value={ppF.by || C.payer?.id || ''} onChange={(e) => setPpF({ ...ppF, by: e.target.value })}>{pl.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select><input type="number" inputMode="decimal" min="1" step="any" max={C.unpaid} placeholder={'Amount (up to ' + Math.round(C.unpaid).toLocaleString('en-US') + ')'} value={ppF.amt} onChange={(e) => setPpF({ ...ppF, amt: e.target.value })} required /><input type="date" value={ppF.on} onChange={(e) => setPpF({ ...ppF, on: e.target.value })} /><div className="row" style={{ gap: 8 }}><button className="btn sm">Save payment</button><button type="button" className="btn sm ghost" onClick={() => setPpOpen(false)}>Cancel</button></div></form>}
+        {C.unpaid > 0.5 && <p className="mut" style={{ margin: '8px 0 0' }}>Players owe whoever paid the venue, only for the part already paid. The rest is still due to the venue.</p>}
       </div>
       <div className="seg">{[['ses', 'Sessions'], ['bal', 'Who owes'], ['pl', 'Players']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
