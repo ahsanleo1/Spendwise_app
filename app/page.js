@@ -1234,6 +1234,56 @@ function Toast({ t, onUndo, onClose }) {
   if (!t) return null;
   return <div style={{ position: 'fixed', left: 16, right: 16, bottom: 92, zIndex: 50, background: 'rgba(30,24,70,.96)', border: '1px solid var(--line)', borderRadius: 16, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, backdropFilter: 'blur(18px)' }}><span style={{ flex: 1 }}>{t.msg}</span><button className="btn sm" style={{ width: 'auto', margin: 0 }} onClick={onUndo}>Undo</button></div>;
 }
+function PadelAll({ D, m, back, load }) {
+  const pk = [...(D.pad?.packages || [])].sort((a, b) => ((a.paid_on || '') + (a.created_at || '')).localeCompare((b.paid_on || '') + (b.created_at || '')));
+  const [sel, setSel] = useState(null); const [open, setOpen] = useState(null); const [busy, setBusy] = useState(false); const [toast, setToast] = useState(null);
+  const on = (id) => !sel || sel.includes(id);
+  const per = pk.map((k) => { const f = (a) => (a || []).filter((x) => x.package_id === k.id); const pl = f(D.pad.players); const C = padelCalc(k, pl, f(D.pad.sessions), f(D.pad.sp), f(D.pad.pays), f(D.pad.extras), f(D.pad.pkpay)); return { k, pl, C }; });
+  const key = (n) => (n || '').trim().toLowerCase();
+  const names = {}; const net = {}; const by = {};
+  per.filter((x) => on(x.k.id)).forEach(({ k, pl, C }) => pl.forEach((q) => { const kk = key(q.name); names[kk] = names[kk] || q.name; const v = C.P[q.id]?.net || 0; net[kk] = (net[kk] || 0) + v; (by[kk] = by[kk] || []).push({ k, v, q }); }));
+  const ppl = Object.keys(net).filter((n) => Math.abs(net[n]) > 0.5 || (by[n] || []).some((x) => Math.abs(x.v) > 0.5)).sort((a, b) => net[a] - net[b]);
+  const cr = ppl.filter((n) => net[n] > 0.5).map((n) => ({ n, a: net[n] })).sort((x, y) => y.a - x.a);
+  const db = ppl.filter((n) => net[n] < -0.5).map((n) => ({ n, a: -net[n] })).sort((x, y) => y.a - x.a);
+  const moves = []; { let i = 0, j = 0; while (i < db.length && j < cr.length) { const a = Math.min(db[i].a, cr[j].a); moves.push({ from: db[i].n, to: cr[j].n, amt: r2(a) }); db[i].a -= a; cr[j].a -= a; if (db[i].a < 0.5) i++; if (cr[j].a < 0.5) j++; } }
+  const owed = r2(cr.reduce((t, x) => t + x.a, 0));
+  const fmt = (v) => Math.round(v).toLocaleString('en-US');
+  async function markPaid(mv) {
+    setBusy(true);
+    // oldest package first: where both people exist, clear what the first owes / the second is owed
+    let left = mv.amt; const rows = [];
+    const live = per.filter((x) => on(x.k.id));
+    const pick = (cap) => { for (const { k, pl, C } of live) { if (left <= 0.01) break; const a = pl.find((q) => key(q.name) === mv.from), b = pl.find((q) => key(q.name) === mv.to); if (!a || !b) continue; const ca = cap ? Math.max(-(C.P[a.id]?.net || 0), 0) : left, cb = cap ? Math.max(C.P[b.id]?.net || 0, 0) : left; const used = rows.filter((x) => x.package_id === k.id).reduce((t, x) => t + x.amount, 0); const v = r2(Math.min(left, ca - used, cb - used)); if (v > 0.01) { rows.push({ package_id: k.id, player_id: a.id, to_player_id: b.id, amount: v }); left = r2(left - v); } } };
+    pick(true); if (left > 0.01) pick(false);
+    if (!rows.length) { setBusy(false); return alert('These two players are not in the same package, so this payment cannot be recorded here.'); }
+    const { data, error } = await supabase.from('padel_payments').insert(rows).select();
+    setBusy(false); if (error) return alert(error.message);
+    setToast({ msg: 'Marked paid ' + fmt(mv.amt), undo: async () => { await supabase.from('padel_payments').delete().in('id', (data || []).map((x) => x.id)); } });
+    await load();
+  }
+  const undo = async () => { const t = toast; setToast(null); if (t?.undo) { await t.undo(); await load(); } };
+  const waText = (n) => 'Hi ' + names[n] + ', for padel you ' + (net[n] < 0 ? 'owe Rs ' + fmt(-net[n]) : 'are owed Rs ' + fmt(net[n])) + ' across ' + by[n].filter((x) => Math.abs(x.v) > 0.5).length + ' package(s): ' + by[n].filter((x) => Math.abs(x.v) > 0.5).map((x) => x.k.name + ' ' + (x.v < 0 ? '' : '-') + fmt(Math.abs(x.v))).join(' · ');
+  return (<>
+    <button className="back" onClick={back}>‹</button><h1>All packages</h1><p className="mut" style={{ margin: '4px 0 12px' }}>Combined who-owes-whom. Payments clear the oldest package first.</p>
+    <div style={{ margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      <button className={'btn sm' + (!sel ? '' : ' ghost')} style={{ width: 'auto', margin: 0 }} onClick={() => setSel(null)}>All ({pk.length})</button>
+      {pk.map((k) => <button key={k.id} className={'btn sm' + (sel && sel.includes(k.id) ? '' : ' ghost')} style={{ width: 'auto', margin: 0 }} onClick={() => setSel(sel ? (sel.includes(k.id) ? (sel.length === 1 ? null : sel.filter((x) => x !== k.id)) : [...sel, k.id]) : [k.id])}>{k.name}</button>)}
+    </div>
+    <div className="hero"><div style={{ opacity: .85, fontSize: 13 }}>Still to collect across {sel ? sel.length : pk.length} package{(sel ? sel.length : pk.length) === 1 ? '' : 's'}</div><div className="big">{m(owed)}</div><div style={{ fontSize: 13, marginTop: 4 }}>{db.length} {db.length === 1 ? 'person owes' : 'people owe'}</div></div>
+    {ppl.length === 0 && <p className="empty">Everyone is cleared. 🎉</p>}
+    {ppl.length > 0 && <div className="card"><b>Who owes whom</b>
+      {ppl.map((n) => <div key={n}><button type="button" className="row" style={{ width: '100%', background: 'none', border: 0, color: 'inherit', padding: '10px 0', textAlign: 'left' }} onClick={() => setOpen(open === n ? null : n)}><span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span className="dot">{names[n][0]?.toUpperCase()}</span><span><b>{names[n]}</b><div className="mut">{by[n].filter((x) => Math.abs(x.v) > 0.5).length} package{by[n].filter((x) => Math.abs(x.v) > 0.5).length === 1 ? '' : 's'} {open === n ? '▴' : '▾'}</div></span></span><b className={net[n] > 0.5 ? 'pos' : net[n] < -0.5 ? 'neg' : ''}>{net[n] > 0.5 ? 'gets ' + m(net[n]) : net[n] < -0.5 ? 'owes ' + m(-net[n]) : 'settled'}</b></button>
+        {open === n && <div style={{ padding: '0 0 10px 46px' }}>
+          {by[n].filter((x) => Math.abs(x.v) > 0.5).map((x) => <div key={x.k.id} className="row mut" style={{ padding: '3px 0' }}><span>{x.k.name}</span><span className={x.v > 0 ? 'pos' : 'neg'}>{x.v > 0 ? '+' : '−'}{fmt(Math.abs(x.v))}</span></div>)}
+          <a className="btn sm ghost" style={{ width: 'auto', margin: '8px 0 0', textDecoration: 'none', display: 'inline-block' }} target="_blank" rel="noreferrer" href={'https://wa.me/?text=' + encodeURIComponent(waText(n))}>💬 Send reminder</a></div>}
+      </div>)}
+    </div>}
+    {moves.length > 0 && <div className="card"><b>How to settle up</b><div className="mut" style={{ margin: '2px 0 6px' }}>fewest payments across all packages</div>
+      {moves.map((mv) => <div key={mv.from + mv.to} className="tx"><div className="dot">💸</div><div style={{ flex: 1 }}><b>{names[mv.from]} → {names[mv.to]}</b><div className="mut">pays {m(mv.amt)}</div></div><button className="btn sm" disabled={busy} onClick={() => markPaid(mv)}>Mark paid</button></div>)}</div>}
+    <div style={{ height: 96 }} />
+    <Toast t={toast} onUndo={undo} onClose={() => setToast(null)} />
+  </>);
+}
 function Padel({ D, uid, m, go, preset, setPreset, load }) {
   const me = (D.profile?.full_name || 'Me').split(' ')[0];
   const blank = { name: '', amount: '', hours: '', upfront: 'full', part: '', payer: me, others: [], paid_on: ymd(new Date()) };
@@ -1242,7 +1292,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
   const [list, setList] = useState([]); const [ready, setReady] = useState(false); const [cur, setCur] = useState(null);
   const [f, setF] = useState(blank); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const L = useCallback(async () => { const { data, error } = await supabase.from('padel_packages').select('*').order('created_at', { ascending: false }); if (error) setErr('Could not load packages: ' + error.message); setList(data || []); setReady(true); }, []);
-  const [t0, setT0] = useState('ses'); const [add0, setAdd0] = useState(false); const [pay0, setPay0] = useState(false);
+  const [t0, setT0] = useState('ses'); const [add0, setAdd0] = useState(false); const [pay0, setPay0] = useState(false); const [allV, setAllV] = useState(false);
   useEffect(() => { L(); }, [L, uid]);
   useEffect(() => { if (preset?.padel && list.length) { setT0(preset.tab || 'ses'); setAdd0(!!preset.add); setCur(list[0]); setPreset(null); } }, [list]); // eslint-disable-line
   async function create(e) {
@@ -1266,6 +1316,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
     if (error) return setErr(error.message);
     await L(); if (load) load();
   }
+  if (allV) return <PadelAll D={D} m={m} back={() => { setAllV(false); L(); }} load={load} />;
   if (cur) return <PadelDetail pk={cur} tab0={t0} add0={add0} pay0={pay0} m={m} load={load} known={known} back={() => { setCur(null); setPay0(false); L(); load(); }} />;
   return (
     <>
@@ -1273,6 +1324,7 @@ function Padel({ D, uid, m, go, preset, setPreset, load }) {
       {err && <div className="err">{err}</div>}
       {!ready && <p className="empty">Loading packages…</p>}
       {ready && list.length === 0 && <p className="empty">No packages yet. Create one below.</p>}
+      {ready && list.length > 1 && (() => { const tot = list.reduce((t, k) => { const f = (a) => (a || []).filter((x) => x.package_id === k.id); const C = padelCalc(k, f(D.pad?.players), f(D.pad?.sessions), f(D.pad?.sp), f(D.pad?.pays), f(D.pad?.extras), f(D.pad?.pkpay)); return t + C.toCollect; }, 0); return <button className="menu" style={{ background: 'linear-gradient(135deg, rgba(156,143,240,.35), rgba(24,224,176,.25))' }} onClick={() => setAllV(true)}><span className="dot">📊</span><span style={{ flex: 1 }}><b>All packages</b><br /><span className="mut">combined who-owes-whom</span></span><b className={tot > 0.5 ? 'pos' : ''}>{tot > 0.5 ? m(tot) + ' ›' : '›'}</b></button>; })()}
       {list.map((p) => <Swipe key={p.id} left={{ label: '💰 Pay', fn: () => { setPay0(true); setCur(p); } }} right={{ label: '🗑 Delete', fn: () => delPkg(p) }}><div className="row" style={{ gap: 8, alignItems: 'stretch' }}><button className="menu" style={{ flex: 1 }} onClick={() => setCur(p)}><span className="dot">🎾</span><span style={{ flex: 1 }}><b>{p.name}</b><br /><span className="mut">{m(p.total_amount)} · {+p.total_hours} hrs{(() => { const pa = (D.pad?.pkpay || []).filter((z) => z.package_id === p.id).reduce((t, z) => t + +z.amount, 0); return pa >= +p.total_amount - 0.5 ? '' : pa <= 0 ? ' · not paid yet' : ' · ' + Math.round(pa).toLocaleString('en-US') + ' paid'; })()}</span></span>›</button></div></Swipe>)}
       <h2>New package</h2>
       <form onSubmit={create}>
